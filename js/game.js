@@ -299,6 +299,340 @@ if (online1v1) { online1v1.cancel(); online1v1 = null; }
 closeModal();
 }
 
+/* ===== カスタムルーム画面 =====
+   表示と入力だけを担当。部屋・設定・HP・勝敗はサーバー側で管理される。 */
+var customRoom = null;
+var crSession = null;
+var crPrompt = null;
+var crKeys = 0;
+var crMisses = 0;
+var crStartedAt = 0;
+var crStrategy = "random";
+var crTargetId = null;
+var crHideRoomId = false;
+
+function showRoomCreate() {
+openModal(
+'<div class="online-lobby">' +
+'<h2 class="online-title">カスタムルームを作成</h2>' +
+'<div class="room-form">' +
+'<label>ルーム名 <input id="cr-room-name" type="text" maxlength="30" value="' + escapeHtml(profile.name) + 'のルーム"></label>' +
+'<label>パスワード（任意） <input id="cr-password" type="text" maxlength="30" placeholder="空欄でなし"></label>' +
+'</div>' +
+'<div class="online-status" id="cr-create-status"></div>' +
+'<button id="btn-cr-create-go" class="btn btn-main" type="button">作成する</button> ' +
+'<button id="btn-cr-create-cancel" class="btn" type="button">キャンセル</button>' +
+"</div>"
+);
+$("btn-cr-create-cancel").addEventListener("click", closeModal);
+$("btn-cr-create-go").addEventListener("click", function () {
+var roomName = $("cr-room-name").value.trim() || "カスタムルーム";
+var password = $("cr-password").value;
+$("cr-create-status").textContent = "作成中…";
+T99.CustomRoomClient.createRoom(roomName, null, password).then(function (res) {
+if (!res.ok) {
+$("cr-create-status").textContent = res.reason || "作成できませんでした";
+return;
+}
+enterCustomRoom(res.roomId, password, false);
+});
+});
+}
+function showRoomJoin(prefillRoomId) {
+openModal(
+'<div class="online-lobby">' +
+'<h2 class="online-title">カスタムルームに参加</h2>' +
+'<div class="room-form">' +
+'<label>ルームID（6桁） <input id="cr-join-id" type="text" maxlength="6" value="' + escapeHtml(prefillRoomId || "") + '" placeholder="ABC123"></label>' +
+'<label>パスワード（設定されている場合） <input id="cr-join-password" type="text" maxlength="30"></label>' +
+'<label><input id="cr-join-spectator" type="checkbox"> 観戦で参加する</label>' +
+'</div>' +
+'<div class="online-status" id="cr-join-status"></div>' +
+'<button id="btn-cr-join-go" class="btn btn-main" type="button">参加する</button> ' +
+'<button id="btn-cr-join-cancel" class="btn" type="button">キャンセル</button>' +
+"</div>"
+);
+$("btn-cr-join-cancel").addEventListener("click", closeModal);
+$("btn-cr-join-go").addEventListener("click", function () {
+var roomId = $("cr-join-id").value.trim().toUpperCase();
+if (!/^[A-Z0-9]{6}$/.test(roomId)) {
+$("cr-join-status").textContent = "ルームIDは6桁の英数字です";
+return;
+}
+enterCustomRoom(roomId, $("cr-join-password").value, $("cr-join-spectator").checked);
+});
+}
+function enterCustomRoom(roomId, password, spectator) {
+openModal(
+'<div class="online-lobby">' +
+'<h2 class="online-title" id="cr-title">カスタムルーム</h2>' +
+'<div class="online-status" id="cr-status">サーバーへ接続中…</div>' +
+'<div class="cr-room-id-row">ルームID: <strong id="cr-room-id">------</strong> ' +
+'<button id="btn-cr-copy-id" class="btn btn-small" type="button">IDをコピー</button> ' +
+'<button id="btn-cr-copy-link" class="btn btn-small" type="button">招待リンクをコピー</button> ' +
+'<button id="btn-cr-hide-id" class="btn btn-small" type="button">IDを隠す</button></div>' +
+'<div class="cr-meta" id="cr-meta"></div>' +
+'<div id="cr-members" class="online-participants"></div>' +
+'<div id="cr-settings" class="room-form hidden"></div>' +
+'<div id="cr-battle" class="hidden">' +
+'<div id="cr-players"></div>' +
+'<div class="o1-meta">残り <span id="cr-time">-</span> ／ 生存 <span id="cr-alive">-</span>人 ／ コンボ <span id="cr-combo">0</span></div>' +
+'<div id="cr-prompt" class="o1-prompt"></div>' +
+'<div id="cr-kana" class="o1-kana"></div>' +
+'<div id="cr-romaji" class="o1-romaji"></div>' +
+'<div id="cr-attack" class="o1-attack"></div>' +
+'<div class="cr-strategy" id="cr-strategy">' +
+'<button class="btn btn-small" data-cr-strategy="random" type="button">← ランダム</button>' +
+'<button class="btn btn-small" data-cr-strategy="counter" type="button">↑ カウンター</button>' +
+'<button class="btn btn-small" data-cr-strategy="finisher" type="button">↓ とどめ狙い</button>' +
+'<button class="btn btn-small" data-cr-strategy="strong" type="button">→ 強者狙い</button>' +
+'<button id="btn-cr-skip" class="btn btn-small" type="button">スキップ</button>' +
+'<button id="btn-cr-spectate" class="btn btn-small hidden" type="button">観戦する</button>' +
+'</div></div>' +
+'<div id="cr-result" class="o1-result hidden"></div>' +
+'<div class="cr-actions">' +
+'<button id="btn-cr-start" class="btn btn-main hidden" type="button">対戦開始</button> ' +
+'<button id="btn-cr-lock" class="btn hidden" type="button">参加受付停止</button> ' +
+'<button id="btn-cr-leave" class="btn" type="button">退出</button>' +
+'</div></div>'
+);
+customRoom = new T99.CustomRoomClient({ onUpdate: renderCustomRoom, onPrompt: startCustomRoomPrompt });
+crHideRoomId = false;
+$("btn-cr-copy-id").addEventListener("click", function () { copyText(customRoom.roomId); });
+$("btn-cr-copy-link").addEventListener("click", function () {
+copyText(T99.customRoomInviteUrl(customRoom.roomId));
+});
+$("btn-cr-hide-id").addEventListener("click", function () {
+crHideRoomId = !crHideRoomId;
+$("btn-cr-hide-id").textContent = crHideRoomId ? "IDを表示" : "IDを隠す";
+renderCustomRoom(customRoom);
+});
+$("btn-cr-start").addEventListener("click", function () { customRoom.start(); });
+$("btn-cr-lock").addEventListener("click", function () {
+var locked = customRoom.state && customRoom.state.locked;
+customRoom.setLocked(!locked);
+});
+$("btn-cr-leave").addEventListener("click", leaveCustomRoom);
+$("btn-cr-skip").addEventListener("click", function () { customRoom.skip(); });
+$("btn-cr-spectate").addEventListener("click", function () { customRoom.spectate(); });
+document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
+btn.addEventListener("click", function () {
+crStrategy = btn.getAttribute("data-cr-strategy");
+crTargetId = null;
+renderCustomRoom(customRoom);
+});
+});
+document.addEventListener("keydown", customRoomKeydown);
+customRoom.join(roomId, profile.name, profile.onlinePlayerId, password, spectator);
+}
+function copyText(text) {
+if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(text);
+}
+}
+function leaveCustomRoom() {
+document.removeEventListener("keydown", customRoomKeydown);
+if (customRoom) { customRoom.leave(); customRoom = null; }
+crSession = null;
+closeModal();
+}
+function crSettingsText(s) {
+var category = ["短文のみ", "中程度のみ", "長文のみ", "超長文のみ"][s.category] || "全カテゴリ";
+return "最大" + s.maxPlayers + "人 ／ 初期HP" + s.initialHp +
+" ／ 制限時間" + Math.round(s.timeLimitSec / 60) + "分 ／ " + difficultyLabel(s.difficulty) +
+" ／ " + category + " ／ スキップ" + (s.allowSkip ? "可（HP-" + s.skipCostHp + "）" : "禁止") +
+" ／ ペースアップ" + (s.paceUp ? "ON" : "OFF") +
+" ／ 観戦" + (s.allowSpectate ? "可" : "不可");
+}
+function renderCustomRoom(client) {
+if (!$("cr-status")) return;
+if (client.kicked) { $("cr-status").textContent = "ホストにキックされました"; return; }
+if (client.error) { $("cr-status").textContent = client.error; }
+var st = client.state;
+$("cr-room-id").textContent = crHideRoomId ? "******" : (client.roomId || "------");
+if (!st) {
+if (!client.error) $("cr-status").textContent = client.connected ? "入室中…" : "オンラインサービス未接続";
+return;
+}
+$("cr-title").textContent = st.roomName;
+var host = st.members.find(function (m) { return m.isHost; });
+var statusText = {
+waiting: "待機中", countdown: "開始まで " + client.countdown + " 秒",
+playing: "対戦中", finished: "試合終了"
+}[st.phase] || st.phase;
+if (!client.error) $("cr-status").textContent = statusText + (st.locked ? "（参加受付停止中）" : "");
+$("cr-meta").textContent =
+"参加 " + st.playerCount + "/" + st.settings.maxPlayers + "人" +
+" ／ ホスト: " + (host ? host.name : "-") +
+" ／ " + crSettingsText(st.settings) +
+(st.hasPassword ? " ／ パスワードあり" : "");
+var isHost = client.isHost();
+$("cr-members").innerHTML = st.members.map(function (m) {
+var label = escapeHtml(m.name) + (m.isHost ? "（ホスト）" : "") +
+(m.spectator ? "（観戦）" : "") + (m.connected ? "" : "（切断中）");
+var kick = (isHost && !m.isHost && st.phase === "waiting") ?
+' <button class="btn btn-small" data-cr-kick="' + m.sessionId + '" type="button">キック</button>' : "";
+return '<span class="online-participant">' + label + kick + "</span>";
+}).join("") || '<p class="empty-note">参加者はまだいません</p>';
+document.querySelectorAll("[data-cr-kick]").forEach(function (btn) {
+btn.addEventListener("click", function () {
+customRoom.kick(btn.getAttribute("data-cr-kick"));
+});
+});
+/* ホスト用ボタンと設定フォーム */
+$("btn-cr-start").classList.toggle("hidden", !(isHost && st.phase === "waiting"));
+$("btn-cr-start").disabled = st.playerCount < 2;
+$("btn-cr-lock").classList.toggle("hidden", !(isHost && st.phase === "waiting"));
+$("btn-cr-lock").textContent = st.locked ? "参加受付を再開" : "参加受付停止";
+var settingsEl = $("cr-settings");
+if (isHost && st.phase === "waiting") {
+if (settingsEl.classList.contains("hidden")) {
+settingsEl.classList.remove("hidden");
+settingsEl.innerHTML = crSettingsFormHtml(st.settings);
+$("btn-cr-settings-apply").addEventListener("click", applyCustomRoomSettings);
+}
+} else {
+settingsEl.classList.add("hidden");
+}
+/* 対戦表示 */
+var battle = st.battle;
+if (battle && (st.phase === "playing" || st.phase === "countdown" || st.phase === "finished")) {
+$("cr-battle").classList.remove("hidden");
+var alive = battle.players.filter(function (p) { return p.hp > 0; }).length;
+$("cr-alive").textContent = alive;
+if (battle.remainingSec !== null) {
+var m = Math.floor(battle.remainingSec / 60), sec = battle.remainingSec % 60;
+$("cr-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
+}
+$("cr-players").innerHTML = battle.players.map(function (p) {
+var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
+var targetMark = (crTargetId === p.sessionId) ? " ◎" : "";
+return '<div class="o1-hp-row"><span>' + escapeHtml(p.name) + targetMark + '</span>' +
+'<div class="o1-hp-bar"><div class="o1-hp-fill' + (p.sessionId === client.sessionId ? "" : " enemy") +
+'" style="width:' + pct + '%"></div></div><span>' + Math.ceil(p.hp) + "</span>" +
+(p.sessionId !== client.sessionId && p.hp > 0 ?
+'<button class="btn btn-small" data-cr-target="' + p.sessionId + '" type="button">狙う</button>' : "") +
+"</div>";
+}).join("");
+document.querySelectorAll("[data-cr-target]").forEach(function (btn) {
+btn.addEventListener("click", function () {
+crTargetId = btn.getAttribute("data-cr-target");
+crStrategy = "manual";
+renderCustomRoom(customRoom);
+});
+});
+var me = battle.players.find(function (p) { return p.sessionId === client.sessionId; });
+if (me) {
+$("cr-combo").textContent = me.combo;
+$("btn-cr-spectate").classList.toggle("hidden", !(me.hp <= 0 && st.phase === "playing"));
+}
+}
+if (client.lastAttack) {
+$("cr-attack").textContent = client.lastAttack.from === client.sessionId ?
+"攻撃！ " + client.lastAttack.damage + " ダメージ" : "被弾！ " + client.lastAttack.damage + " ダメージ";
+}
+if (client.result && st.phase !== "playing") {
+var r = client.result;
+var el = $("cr-result");
+el.classList.remove("hidden");
+el.textContent = r.draw ? "引き分け" :
+(r.winnerSessionId === client.sessionId ? "優勝！" : "試合終了");
+}
+document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
+btn.classList.toggle("btn-main", btn.getAttribute("data-cr-strategy") === crStrategy);
+});
+}
+function crSettingsFormHtml(s) {
+function num(id, label, value, min, max) {
+return '<label>' + label + ' <input id="' + id + '" type="number" min="' + min +
+'" max="' + max + '" value="' + value + '"></label>';
+}
+return "<h3>ルーム設定（ホスト）</h3>" +
+num("crs-max", "最大参加人数（2〜99）", s.maxPlayers, 2, 99) +
+num("crs-hp", "初期HP（100〜300）", s.initialHp, 100, 300) +
+num("crs-time", "制限時間（分 1〜10）", Math.round(s.timeLimitSec / 60), 1, 10) +
+'<label>難易度 <select id="crs-diff">' +
+'<option value="easy"' + (s.difficulty === "easy" ? " selected" : "") + '>かんたん</option>' +
+'<option value="normal"' + (s.difficulty === "normal" ? " selected" : "") + '>ふつう</option>' +
+'<option value="hard"' + (s.difficulty === "hard" ? " selected" : "") + '>つよい</option></select></label>' +
+'<label>問題カテゴリ <select id="crs-cat">' +
+'<option value="-1"' + (s.category === -1 ? " selected" : "") + '>全カテゴリ</option>' +
+'<option value="0"' + (s.category === 0 ? " selected" : "") + '>短文のみ</option>' +
+'<option value="1"' + (s.category === 1 ? " selected" : "") + '>中程度のみ</option>' +
+'<option value="2"' + (s.category === 2 ? " selected" : "") + '>長文のみ</option>' +
+'<option value="3"' + (s.category === 3 ? " selected" : "") + '>超長文のみ</option></select></label>' +
+'<label><input id="crs-skip" type="checkbox"' + (s.allowSkip ? " checked" : "") + '> スキップ許可</label>' +
+num("crs-skipcost", "スキップHP消費", s.skipCostHp, 0, 50) +
+'<label><input id="crs-pace" type="checkbox"' + (s.paceUp ? " checked" : "") + '> ペースアップ</label>' +
+'<label><input id="crs-spectate" type="checkbox"' + (s.allowSpectate ? " checked" : "") + '> 観戦許可</label>' +
+'<label>パスワード（空欄でなし） <input id="crs-password" type="text" maxlength="30"></label>' +
+'<button id="btn-cr-settings-apply" class="btn" type="button">設定を反映</button>';
+}
+function applyCustomRoomSettings() {
+customRoom.updateSettings({
+maxPlayers: Number($("crs-max").value),
+initialHp: Number($("crs-hp").value),
+timeLimitSec: Number($("crs-time").value) * 60,
+difficulty: $("crs-diff").value,
+category: Number($("crs-cat").value),
+allowSkip: $("crs-skip").checked,
+skipCostHp: Number($("crs-skipcost").value),
+paceUp: $("crs-pace").checked,
+allowSpectate: $("crs-spectate").checked
+}, null, $("crs-password").value);
+}
+function startCustomRoomPrompt(msg) {
+var pool = T99.PROMPTS[msg.category] || T99.PROMPTS[0];
+var prompt = pool[msg.index % pool.length];
+crPrompt = msg;
+crSession = new T99.TypingSession(prompt);
+crKeys = 0;
+crMisses = 0;
+crStartedAt = Date.now();
+if ($("cr-prompt")) {
+$("cr-prompt").textContent = prompt.text;
+$("cr-kana").textContent = prompt.kana;
+renderCustomRoomRomaji();
+}
+}
+function renderCustomRoomRomaji() {
+if (!crSession || !$("cr-romaji")) return;
+var d = crSession.display();
+$("cr-romaji").innerHTML =
+'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
+'<span class="current">' + escapeHtml(d.current) + '</span>' +
+'<span class="rest">' + escapeHtml(d.rest) + "</span>";
+}
+function customRoomKeydown(e) {
+if (!customRoom || !customRoom.state || customRoom.state.phase !== "playing") return;
+var strategies = { ArrowLeft: "random", ArrowUp: "counter", ArrowDown: "finisher", ArrowRight: "strong" };
+if (strategies[e.key]) {
+e.preventDefault();
+crStrategy = strategies[e.key];
+crTargetId = null;
+renderCustomRoom(customRoom);
+return;
+}
+if (e.key === "Escape") { crStrategy = "random"; crTargetId = null; return; }
+if (!crSession) return;
+if (e.key === " " || e.code === "Space") {
+e.preventDefault();
+customRoom.skip();
+return;
+}
+if (e.key.length !== 1) return;
+crKeys += 1;
+var ok = crSession.input(e.key);
+if (!ok) crMisses += 1;
+renderCustomRoomRomaji();
+if (crSession.done) {
+var d = crSession.display();
+customRoom.completePrompt(crPrompt.promptId, crKeys, crMisses,
+Date.now() - crStartedAt, d.guideLength, crStrategy, crTargetId);
+crSession = null;
+}
+}
+
 function formatDate(iso) {
 var d = new Date(iso);
 if (isNaN(d)) return iso;
@@ -1104,6 +1438,13 @@ if (e.key === "Enter") { e.preventDefault(); startMatch();}
 $("btn-start-cpu").addEventListener("click", startMatch);
 $("btn-online").addEventListener("click", showOnline);
 $("btn-online-1v1").addEventListener("click", showOnline1v1);
+$("btn-room-create").addEventListener("click", showRoomCreate);
+$("btn-room-join").addEventListener("click", function () { showRoomJoin(""); });
+/* 招待リンク ?room=ABC123 から参加画面を開く */
+(function () {
+var roomParam = new URLSearchParams(location.search).get("room");
+if (roomParam && /^[A-Za-z0-9]{6}$/.test(roomParam)) showRoomJoin(roomParam.toUpperCase());
+})();
 $("btn-ranking").addEventListener("click", showRanking);
 $("btn-settings").addEventListener("click", showSettings);
 $("btn-skip").addEventListener("click", function () { skipPrompt(); this.blur(); });
