@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TYPING 99 | 99人対戦タイピング・バトルロイヤル</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ===== タイトル画面 ===== -->
+<section id="screen-title" class="screen active">
+  <div class="title-wrap">
+    <div class="logo-sub">99人対戦タイピング・バトルロイヤル</div>
+    <h1 class="logo">TYPING<span>99</span></h1>
+    <p class="tagline">正確に、速く打て。最後の1人が優勝。</p>
+
+    <div class="name-box">
+      <label for="player-name">プレイヤーネーム</label>
+      <div class="name-row">
+        <input id="player-name" type="text" maxlength="12" placeholder="名前を入力（12文字まで）" autocomplete="off">
+        <button id="btn-save-name" class="btn btn-sub" type="button">保存</button>
+      </div>
+      <div id="profile-stats" class="profile-stats"></div>
+    </div>
+
+    <nav class="menu">
+      <button id="btn-start-cpu" class="btn btn-main" type="button">CPU 99人バトル</button>
+      <button id="btn-online" class="btn" type="button">オンライン対戦</button>
+      <button id="btn-online-1v1" class="btn" type="button">オンライン1VS1</button>
+      <button id="btn-ranking" class="btn" type="button">ランキング</button>
+      <button id="btn-settings" class="btn" type="button">設定</button>
+    </nav>
+
+    <div class="howto">
+      <h2>遊び方</h2>
+      <ul>
+        <li>表示された日本語を<strong>ローマ字</strong>で入力すると、ターゲットを攻撃します（入力は英数モードで）。</li>
+        <li>速く正確に打つほど攻撃力アップ。ミスタイプでコンボがリセットされます。</li>
+        <li>あなた＋CPU98人。全員のHPが0になると脱落し、最後の1人が優勝です。</li>
+        <li>問題は全1,000問（短文200／中程度300／長文300／超長文200、オリジナル問題のみ）。1試合中は同じ問題が原則繰り返されません。時間がたつほど長文の割合とCPUの攻撃速度が上がります。</li>
+      </ul>
+      <div class="keys">
+        <span><kbd>←</kbd> ランダム</span>
+        <span><kbd>↑</kbd> カウンター</span>
+        <span><kbd>↓</kbd> とどめ狙い</span>
+        <span><kbd>→</kbd> 強者狙い</span>
+        <span><kbd>Tab</kbd> 手動ターゲット選択</span>
+        <span><kbd>Enter</kbd> 確定</span>
+        <span><kbd>Esc</kbd> 自動戦略に戻る</span>
+        <span><kbd>Space</kbd> 問題スキップ（HP-5）</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== ゲーム画面 ===== -->
+<section id="screen-game" class="screen">
+  <header class="hud-top">
+    <div class="hud-item"><span class="hud-label">残り</span><span id="hud-alive" class="hud-value">99</span><span class="hud-unit">人</span></div>
+    <div class="hud-item"><span class="hud-label">経過時間</span><span id="hud-time" class="hud-value">0:00</span></div>
+    <div class="hud-item"><span class="hud-label">KO</span><span id="hud-ko" class="hud-value">0</span></div>
+    <div class="hud-item"><span class="hud-label">現在順位</span><span id="hud-rank" class="hud-value">99</span><span class="hud-unit">位相当</span></div>
+    <div class="hud-item hud-phase"><span id="hud-phase" class="phase-badge">序盤</span></div>
+    <button id="btn-quit" class="btn btn-small" type="button">タイトルへ</button>
+  </header>
+
+  <main class="battle-layout">
+    <aside id="panel-left" class="side-panel" aria-label="対戦相手（左）"></aside>
+
+    <div id="center" class="center-panel">
+      <div id="pace-warning" class="pace-warning hidden">⚠ PACE UP! 問題が長くなり、CPUが速くなる！</div>
+      <div id="countdown" class="countdown hidden">3</div>
+      <div id="strategy-toast" class="strategy-toast hidden" aria-live="polite"></div>
+
+      <div class="target-card">
+        <div class="target-head">
+          <span class="target-label">ターゲット</span>
+          <span id="target-name" class="target-name">---</span>
+          <span id="target-hp-text" class="target-hp-text"></span>
+        </div>
+        <div class="bar bar-target"><div id="target-hp-bar" class="bar-fill"></div></div>
+        <div id="incoming-warning" class="incoming-warning hidden"></div>
+      </div>
+
+      <div class="prompt-box" id="prompt-box">
+        <div id="prompt-text" class="prompt-text">準備中…</div>
+        <div id="prompt-kana" class="prompt-kana"></div>
+        <div id="prompt-romaji" class="prompt-romaji"></div>
+        <div class="bar bar-time"><div id="time-bar" class="bar-fill"></div></div>
+        <button id="btn-skip" class="skip-button" type="button"
+          title="HPを5消費して次の問題へ（Spaceキーでも可）">スキップ ⏭ <small>Space / HP-5</small></button>
+        <div id="miss-flash" class="miss-flash hidden">MISS!</div>
+      </div>
+
+      <div class="strategy-bar">
+        <div class="strategy-buttons" role="group" aria-label="戦略切り替え">
+          <button class="chip" data-strategy="random" type="button">← ランダム</button>
+          <button class="chip" data-strategy="counter" type="button">↑ カウンター</button>
+          <button class="chip" data-strategy="finisher" type="button">↓ とどめ狙い</button>
+          <button class="chip" data-strategy="strong" type="button">→ 強者狙い</button>
+        </div>
+        <div id="strategy-mode" class="strategy-mode"></div>
+      </div>
+
+      <div class="player-status">
+        <div class="status-row">
+          <span id="player-name-display" class="player-name-display">YOU</span>
+          <span class="combo-wrap"><span id="combo" class="combo">0</span> COMBO</span>
+          <span class="power-wrap">攻撃力 <span id="attack-power">-</span></span>
+        </div>
+        <div class="bar bar-hp"><div id="player-hp-bar" class="bar-fill"></div></div>
+        <div class="status-row small">
+          <span>HP <span id="player-hp-text">120 / 120</span></span>
+          <span>速度 <span id="stat-speed">0</span> 打/分</span>
+          <span>正確率 <span id="stat-accuracy">100</span>%</span>
+        </div>
+      </div>
+
+      <div id="battle-log" class="battle-log" aria-live="polite"></div>
+    </div>
+
+    <aside id="panel-right" class="side-panel" aria-label="対戦相手（右）"></aside>
+  </main>
+
+  <footer class="hud-bottom">
+    <div id="target-info" class="target-info"></div>
+  </footer>
+</section>
+
+<!-- ===== 結果画面 ===== -->
+<section id="screen-result" class="screen">
+  <div class="result-wrap">
+    <div id="result-title" class="result-title">試合終了</div>
+    <div class="result-rank"><span id="result-rank-num">99</span><span class="result-rank-unit">位</span><span class="result-rank-total">/ 99人</span></div>
+    <div id="result-message" class="result-message"></div>
+    <dl class="result-stats">
+      <div><dt>KO数</dt><dd id="result-ko">0</dd></div>
+      <div><dt>最大コンボ</dt><dd id="result-combo">0</dd></div>
+      <div><dt>タイピング速度</dt><dd id="result-speed">0 打/分</dd></div>
+      <div><dt>正確率</dt><dd id="result-accuracy">0%</dd></div>
+      <div><dt>生存時間</dt><dd id="result-time">0:00</dd></div>
+    </dl>
+    <div class="result-buttons">
+      <button id="btn-share-x" class="btn btn-x" type="button">Xで結果を共有</button>
+      <button id="btn-retry" class="btn btn-main" type="button">もう一度対戦</button>
+      <button id="btn-result-ranking" class="btn" type="button">ランキング</button>
+      <button id="btn-result-title" class="btn" type="button">タイトルへ</button>
+    </div>
+    <p class="note">X共有は投稿画面を開くだけで、自動投稿はされません。</p>
+  </div>
+</section>
+
+<!-- ===== モーダル ===== -->
+<div id="modal-overlay" class="modal-overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true">
+    <button id="modal-close" class="modal-close" type="button" aria-label="閉じる">×</button>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<script src="js/prompts.js"></script>
+<script src="js/typing.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/cpu-engine.js"></script>
+<script src="js/online-config.js"></script>
+<script src="js/online-engine.js"></script>
+<script src="js/ranking-online.js"></script>
+<script src="js/online-1v1.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

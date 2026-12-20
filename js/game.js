@@ -1,0 +1,1156 @@
+/* TYPING 99 - UI / ゲーム進行
+画面遷移、キーボード入力、描画、結果・ランキング・X共有を担当する。
+戦闘シミュレーション本体は cpu-engine.js（オンラインは online-engine.js）。 */
+(function (global) {
+"use strict";
+var T99 = global.T99 = global.T99 || {};
+var $ = function (id) { return document.getElementById(id);};
+
+var STRATEGY_NAMES = {
+random: "ランダム", counter: "カウンター", finisher: "とどめ狙い", strong: "強者狙い"
+};
+
+var profile = T99.Storage.loadProfile();
+var settings = T99.Storage.loadSettings();
+
+var engine = null; /* CpuMatch / OnlineMatch（同じインターフェース） */
+var screen = "title";
+var strategy = "random";
+/* ターゲットモードは targetMode で一元管理する（auto / selecting / manual）。
+   manualTargetId は manual のときだけ有効、candidateId は selecting のときだけ有効。
+   selecting は表示・入力分岐用の派生フラグで、setTargetMode() でのみ変更する。 */
+var targetMode = "auto";
+var manualTargetId = null;
+var selecting = false;
+var candidateId = null;
+var session = null; /* 現在のお題 TypingSession */
+var promptStartedAt = 0;
+var promptTimeLimit = 10;
+function makePromptDeck() {
+return new T99.PromptDeck();
+}
+var promptDeck = null; /* 1試合分の出題履歴（重複防止） */
+var combo = 0, maxCombo = 0;
+var correctKeys = 0, missKeys = 0;
+var keyTimes = []; /* 直近の正打時刻（速度推定用） */
+var rafId = null, lastFrameAt = 0, lastPanelAt = 0;
+var countdownTimers = [];
+var resultSaved = false, lastResult = null;
+var swallowNUntil = 0; /* 語末の「ん」を nn と打つ人の2打目を吸収する期限 */
+
+/* ================= サウンド =================
+   BGM/効果音は audio.js（自作シンセサイズ）に集約。
+   自動再生制限のため、最初のユーザー操作で初期化する。 */
+function applyAudioSettings() {
+T99.Audio.setVolumes({
+bgmVolume: settings.bgmVolume,
+seVolume: settings.seVolume,
+muted: settings.muted
+});
+}
+function unlockAudio() {
+applyAudioSettings();
+T99.Audio.unlock();
+}
+function playSe(name, options) { T99.Audio.playSe(name, options); }
+
+/* 残り人数とフェーズ（ペースアップ）に応じてバトルBGMを選ぶ */
+function battleScene() {
+if (!engine) return "early";
+if (engine.aliveCount <= 2) return "final2";
+if (engine.aliveCount <= 10) return "final10";
+return ["early", "mid", "late", "late"][engine.phase] || "early";
+}
+function updateBattleBgm() {
+if (screen === "game" && engine && !engine.finished) T99.Audio.setScene(battleScene());
+}
+
+/* ================= 画面遷移 ================= */
+function showScreen(name) {
+screen = name;
+["title", "game", "result"].forEach(function (s) {
+$("screen-" + s).classList.toggle("active", s === name);
+});
+}
+
+function playerName() {
+var name = ($("player-name").value || "").trim().slice(0, 12);
+return name || "ゲスト";
+}
+
+function saveName() {
+profile.name = playerName();
+T99.Storage.saveProfile(profile);
+renderProfile();
+}
+
+function renderProfile() {
+var el = $("profile-stats");
+if (!profile.games) {
+el.innerHTML = "まだ戦績がありません。最初の試合に挑戦しよう！";
+return;
+}
+el.innerHTML =
+"戦績 <b>" + profile.games + "戦 " + profile.wins + "勝</b>" +
+"　最高順位 <b>" + profile.bestRank + "位</b>　総KO <b>" + profile.totalKo + "</b><br>" +
+"自己ベスト：最大コンボ <b>" + profile.bestCombo + "</b>" +
+"　速度 <b>" + profile.bestSpeed + " 打/分</b>" +
+"　正確率 <b>" + profile.bestAccuracy + "%</b>";
+}
+
+/* ================= モーダル ================= */
+function openModal(html) {
+$("modal-content").innerHTML = html;
+$("modal-overlay").classList.remove("hidden");
+}
+function closeModal() { $("modal-overlay").classList.add("hidden");}
+function modalOpen() { return!$("modal-overlay").classList.contains("hidden");}
+
+/* ===== オンライン対戦マッチング待機画面 =====
+   表示だけを担当し、通信・状態管理は online-engine.js の OnlineLobby が行う。
+   サーバー未接続の間は参加者0人のまま「オンラインサービス未接続」と表示する。 */
+var onlineLobby = null;
+function showOnline() {
+openModal(
+'<div class="online-lobby">' +
+'<h2 class="online-title">ONLINE BATTLE</h2>' +
+'<div class="online-status" id="online-status">オンラインサービス未接続</div>' +
+'<div class="online-count"><span id="online-count">0</span>/99</div>' +
+'<div class="online-matching" id="online-matching"><span class="online-spinner"></span>' +
+'<span class="online-dots">マッチング中</span></div>' +
+'<div class="online-countdown hidden" id="online-countdown"></div>' +
+'<div class="online-participants" id="online-participants">' +
+'<p class="empty-note">参加者はまだいません</p></div>' +
+'<p class="empty-note">99人全員が人間プレイヤーで集まったら開始します（CPU補充なし）。</p>' +
+'<button id="btn-online-cancel" class="btn" type="button">マッチングキャンセル</button>' +
+"</div>"
+);
+onlineLobby = new T99.OnlineLobby({ onUpdate: renderOnlineLobby });
+$("btn-online-cancel").addEventListener("click", cancelOnlineLobby);
+onlineLobby.connect(profile.name);
+}
+function renderOnlineLobby(state) {
+if (!$("online-count")) return;
+$("online-count").textContent = state.count;
+var statusText = {
+disconnected: "オンラインサービス未接続",
+connecting: "サーバーへ接続中…",
+waiting: "参加者を待っています",
+countdown: "99人集まりました！まもなく開始します"
+}[state.state] || state.state;
+$("online-status").textContent = statusText;
+var list = $("online-participants");
+if (state.participants.length === 0) {
+list.innerHTML = '<p class="empty-note">参加者はまだいません</p>';
+} else {
+list.innerHTML = state.participants.map(function (name) {
+return '<span class="online-participant">' + escapeHtml(name) + "</span>";
+}).join("");
+}
+var cd = $("online-countdown");
+if (state.state === "countdown" && state.countdown !== null) {
+cd.classList.remove("hidden");
+cd.textContent = "開始まで " + state.countdown + " 秒";
+} else {
+cd.classList.add("hidden");
+cd.textContent = "";
+}
+}
+function cancelOnlineLobby() {
+if (onlineLobby) { onlineLobby.cancel(); onlineLobby = null; }
+closeModal();
+}
+
+/* ===== オンライン1VS1対戦画面 =====
+   表示と入力だけを担当。HP・ダメージ・勝敗はサーバー側で管理される。
+   サーバー未接続時は参加者0人のまま「オンラインサービス未接続」と表示する。 */
+var online1v1 = null;
+var online1v1Session = null;
+var online1v1Prompt = null;
+var online1v1Keys = 0;
+var online1v1Misses = 0;
+var online1v1StartedAt = 0;
+function showOnline1v1() {
+openModal(
+'<div class="online-lobby">' +
+'<h2 class="online-title">ONLINE 1VS1</h2>' +
+'<div class="online-status" id="o1-status">オンラインサービス未接続</div>' +
+'<div class="online-count"><span id="o1-count">0</span>/2</div>' +
+'<div id="o1-players" class="online-participants"><p class="empty-note">参加者はまだいません</p></div>' +
+'<div id="o1-battle" class="hidden">' +
+'<div class="o1-hp-row"><span id="o1-my-name"></span><div class="o1-hp-bar"><div id="o1-my-hp" class="o1-hp-fill"></div></div><span id="o1-my-hp-num">150</span></div>' +
+'<div class="o1-hp-row"><span id="o1-op-name"></span><div class="o1-hp-bar"><div id="o1-op-hp" class="o1-hp-fill enemy"></div></div><span id="o1-op-hp-num">150</span></div>' +
+'<div class="o1-meta">残り <span id="o1-time">3:00</span> ／ コンボ <span id="o1-combo">0</span></div>' +
+'<div id="o1-prompt" class="o1-prompt"></div>' +
+'<div id="o1-kana" class="o1-kana"></div>' +
+'<div id="o1-romaji" class="o1-romaji"></div>' +
+'<div id="o1-attack" class="o1-attack"></div>' +
+'<button id="btn-o1-skip" class="btn btn-small" type="button">スキップ（HP-5）</button>' +
+"</div>" +
+'<div id="o1-result" class="o1-result hidden"></div>' +
+'<button id="btn-o1-cancel" class="btn" type="button">マッチングキャンセル</button>' +
+"</div>"
+);
+online1v1 = new T99.Online1v1({ onUpdate: renderOnline1v1 });
+online1v1.onPrompt = startOnline1v1Prompt;
+$("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
+$("btn-o1-skip").addEventListener("click", function () {
+if (online1v1) online1v1.skip();
+});
+document.addEventListener("keydown", online1v1Keydown);
+online1v1.connect(profile.name, profile.onlinePlayerId);
+}
+function renderOnline1v1(state) {
+if (!$("o1-status")) return;
+var statusText = {
+disconnected: "オンラインサービス未接続",
+connecting: "サーバーへ接続中…",
+waiting: "対戦相手を待っています",
+countdown: "対戦相手が見つかりました！開始まで " + state.countdown + " 秒",
+playing: "対戦中",
+finished: "試合終了"
+}[state.state] || state.state;
+$("o1-status").textContent = statusText;
+$("o1-count").textContent = state.count;
+var list = $("o1-players");
+list.innerHTML = state.players.length ? state.players.map(function (p) {
+return '<span class="online-participant">' + escapeHtml(p.name) + "</span>";
+}).join("") : '<p class="empty-note">参加者はまだいません</p>';
+var me = null, op = null;
+state.players.forEach(function (p) {
+if (p.sessionId === state.sessionId) me = p; else op = p;
+});
+if (state.state === "playing" || state.state === "finished") {
+$("o1-battle").classList.remove("hidden");
+if (me) {
+$("o1-my-name").textContent = me.name;
+$("o1-my-hp").style.width = Math.max(0, me.hp / 150 * 100) + "%";
+$("o1-my-hp-num").textContent = Math.ceil(me.hp);
+$("o1-combo").textContent = me.combo;
+}
+if (op) {
+$("o1-op-name").textContent = op.name;
+$("o1-op-hp").style.width = Math.max(0, op.hp / 150 * 100) + "%";
+$("o1-op-hp-num").textContent = Math.ceil(op.hp);
+}
+if (state.remainingSec !== null) {
+var m = Math.floor(state.remainingSec / 60), sec = state.remainingSec % 60;
+$("o1-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
+}
+}
+if (state.lastAttack) {
+$("o1-attack").textContent = state.lastAttack.from === state.sessionId ?
+"攻撃！ " + state.lastAttack.damage + " ダメージ" :
+"被弾！ " + state.lastAttack.damage + " ダメージ";
+}
+if (state.state === "finished" && state.result) {
+var r = state.result;
+var text = r.draw ? "引き分け" :
+(r.winnerSessionId === state.sessionId ? "勝利！" : "敗北");
+var el = $("o1-result");
+el.classList.remove("hidden");
+el.textContent = text;
+}
+}
+function startOnline1v1Prompt(msg) {
+var pool = T99.PROMPTS[msg.category] || T99.PROMPTS[0];
+var prompt = pool[msg.index % pool.length];
+online1v1Prompt = msg;
+online1v1Session = new T99.TypingSession(prompt);
+online1v1Keys = 0;
+online1v1Misses = 0;
+online1v1StartedAt = Date.now();
+if ($("o1-prompt")) {
+$("o1-prompt").textContent = prompt.text;
+$("o1-kana").textContent = prompt.kana;
+renderOnline1v1Romaji();
+}
+}
+function renderOnline1v1Romaji() {
+if (!online1v1Session || !$("o1-romaji")) return;
+var d = online1v1Session.display();
+$("o1-romaji").innerHTML =
+'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
+'<span class="current">' + escapeHtml(d.current) + '</span>' +
+'<span class="rest">' + escapeHtml(d.rest) + "</span>";
+}
+function online1v1Keydown(e) {
+if (!online1v1 || online1v1.state !== "playing" || !online1v1Session) return;
+if (e.key === " " || e.code === "Space") {
+e.preventDefault();
+online1v1.skip();
+return;
+}
+if (e.key.length !== 1) return;
+online1v1Keys += 1;
+var ok = online1v1Session.input(e.key);
+if (!ok) online1v1Misses += 1;
+renderOnline1v1Romaji();
+if (online1v1Session.done) {
+var d = online1v1Session.display();
+online1v1.completePrompt(online1v1Prompt.promptId, online1v1Keys,
+online1v1Misses, Date.now() - online1v1StartedAt, d.guideLength);
+online1v1Session = null;
+}
+}
+function cancelOnline1v1() {
+document.removeEventListener("keydown", online1v1Keydown);
+if (online1v1) { online1v1.cancel(); online1v1 = null; }
+closeModal();
+}
+
+function formatDate(iso) {
+var d = new Date(iso);
+if (isNaN(d)) return iso;
+function z(n) { return (n < 10? "0": "") + n;}
+return d.getFullYear() + "/" + z(d.getMonth() + 1) + "/" + z(d.getDate()) +
+" " + z(d.getHours()) + ":" + z(d.getMinutes());
+}
+
+/* ランキング画面: ローカル / CPU戦全国 / オンライン戦全国 を分けて表示 */
+function showRanking(tab) {
+tab = tab || "local";
+var tabs = [["local", "ローカル"], ["cpu", "CPU戦 全国"], ["online", "オンライン戦 全国"]];
+var html = "<h2>ランキング</h2>" + '<div class="rank-tabs">' + tabs.map(function (t) {
+return '<button class="btn btn-small rank-tab' + (t[0] === tab ? " active" : "") +
+'" data-rank-tab="' + t[0] + '" type="button">' + t[1] + "</button>";
+}).join("") + "</div>" + '<div id="rank-body"></div>';
+openModal(html);
+Array.prototype.forEach.call(document.querySelectorAll("[data-rank-tab]"), function (btn) {
+btn.addEventListener("click", function () { showRanking(btn.getAttribute("data-rank-tab")); });
+});
+var body = $("rank-body");
+if (tab === "local") { renderLocalRanking(body); return; }
+renderNationalRanking(body, tab);
+}
+/* 難易度の表示名（内部データ easy/normal/hard は変更しない） */
+function difficultyLabel(difficulty) {
+return { easy: "かんたん", normal: "ふつう", hard: "つよい" }[difficulty] || "-";
+}
+function rankTableHtml(rows) {
+var html = '<div style="overflow-x:auto"><table class="rank-table"><thead><tr>' +
+"<th>順位</th><th>プレイヤー</th><th>KO</th><th>最大コンボ</th><th>速度(打/分)</th><th>正確率</th><th>難易度</th><th>日時</th>" +
+"</tr></thead><tbody>";
+rows.forEach(function (r) {
+html += "<tr><td class='rank-num'>" + r.rank + "位</td><td>" + escapeHtml(r.name) + "</td>" +
+"<td>" + r.ko + "</td><td>" + r.maxCombo + "</td><td>" + r.speed + "</td>" +
+"<td>" + r.accuracy + "%</td><td>" + difficultyLabel(r.difficulty) + "</td><td>" + formatDate(r.date) + "</td></tr>";
+});
+return html + "</tbody></table></div>";
+}
+function renderLocalRanking(body) {
+var rankings = T99.Storage.loadRankings();
+if (!rankings.length) {
+body.innerHTML = '<p class="empty-note">まだ記録がありません。CPU 99人バトルをプレイすると、' +
+"順位・KO数・最大コンボ・速度・正確率がここに記録されます。</p>";
+return;
+}
+body.innerHTML = rankTableHtml(rankings.slice(0, 20).map(function (r) {
+return { rank: r.rank, name: r.name, ko: r.ko, maxCombo: r.maxCombo, speed: r.speed,
+accuracy: r.accuracy, difficulty: r.difficulty, date: r.date };
+})) +
+'<button id="btn-clear-ranking" class="btn btn-small" type="button" style="margin-top:10px">記録を消去</button>';
+$("btn-clear-ranking").addEventListener("click", function () {
+if (global.confirm("ローカルランキングの記録をすべて消去しますか？")) {
+T99.Storage.clearRankings();
+showRanking("local");
+}
+});
+}
+function renderNationalRanking(body, mode) {
+var label = mode === "cpu" ? "CPU戦" : "オンライン戦";
+var registered = !!profile.onlinePlayerId;
+body.innerHTML =
+'<p class="empty-note" id="rank-online-status">' +
+(T99.OnlineRanking.configured() ? "読み込み中…" : "オンラインサービス未接続") + "</p>" +
+'<div style="margin:10px 0"><button id="btn-register-player" class="btn btn-small" type="button">' +
+(registered ? "プレイヤー登録済み" : "プレイヤー登録") + "</button></div>" +
+'<div id="rank-national-body"></div>';
+$("btn-register-player").addEventListener("click", function () {
+var btn = this;
+btn.disabled = true;
+T99.OnlineRanking.registerPlayer(profile.name).then(function (res) {
+if (res.ok) {
+profile.onlinePlayerId = res.player.id;
+T99.Storage.saveProfile(profile);
+$("rank-online-status").textContent = "プレイヤー登録が完了しました";
+btn.textContent = "プレイヤー登録済み";
+} else {
+$("rank-online-status").textContent = res.reason;
+btn.disabled = false;
+}
+});
+});
+if (!T99.OnlineRanking.configured()) return;
+T99.OnlineRanking.fetchRankings(mode, 50).then(function (res) {
+var target = $("rank-national-body");
+if (!target) return;
+if (!res.ok) { $("rank-online-status").textContent = res.reason; return; }
+$("rank-online-status").textContent = label + " 全国ランキング（" + res.rows.length + "件）";
+target.innerHTML = res.rows.length ? rankTableHtml(res.rows.map(function (r) {
+return { rank: r.rank, name: r.player_name, ko: r.ko, maxCombo: r.max_combo,
+speed: r.speed, accuracy: r.accuracy, difficulty: r.difficulty, date: r.played_at };
+})) : '<p class="empty-note">まだ記録がありません。</p>';
+});
+}
+
+function showSettings() {
+openModal(
+"<h2>設定</h2>" +
+'<div class="setting-row"><label for="set-name">プレイヤーネーム</label>' +
+'<input id="set-name" type="text" maxlength="12" value="' + escapeHtml(profile.name) + '"></div>' +
+'<div class="setting-row"><label for="set-level">CPUの強さ</label>' +
+'<select id="set-level">' +
+'<option value="easy"' + (settings.cpuLevel === "easy"? " selected": "") + ">やさしい</option>" +
+'<option value="normal"' + (settings.cpuLevel === "normal"? " selected": "") + ">ふつう</option>" +
+'<option value="hard"' + (settings.cpuLevel === "hard"? " selected": "") + ">つよい</option>" +
+"</select></div>" +
+'<div class="setting-row"><label for="set-bgm-volume">BGM音量 <span id="bgm-volume-value">' + Math.round(settings.bgmVolume * 100) + '</span></label>' +
+'<input id="set-bgm-volume" type="range" min="0" max="100" value="' + Math.round(settings.bgmVolume * 100) + '"></div>' +
+'<div class="setting-row"><label for="set-se-volume">効果音量 <span id="se-volume-value">' + Math.round(settings.seVolume * 100) + '</span></label>' +
+'<input id="set-se-volume" type="range" min="0" max="100" value="' + Math.round(settings.seVolume * 100) + '"></div>' +
+'<div class="setting-row"><label for="set-muted">ミュート</label>' +
+'<input id="set-muted" type="checkbox"' + (settings.muted? " checked": "") + "></div>" +
+'<div class="setting-row"><label for="set-shake">ミス時の画面シェイク</label>' +
+'<input id="set-shake" type="checkbox"' + (settings.shake? " checked": "") + "></div>" +
+'<p class="empty-note" style="margin-top:14px">設定と名前はこのブラウザに保存され、次回起動時も維持されます。CPUの強さは次の試合から反映されます。</p>'
+);
+$("set-name").addEventListener("change", function () {
+$("player-name").value = this.value.trim().slice(0, 12);
+saveName();
+});
+$("set-level").addEventListener("change", function () {
+settings.cpuLevel = this.value; T99.Storage.saveSettings(settings);
+});
+$("set-bgm-volume").addEventListener("input", function () {
+settings.bgmVolume = Number(this.value) / 100;
+$("bgm-volume-value").textContent = this.value;
+applyAudioSettings(); T99.Storage.saveSettings(settings);
+});
+$("set-se-volume").addEventListener("input", function () {
+settings.seVolume = Number(this.value) / 100;
+$("se-volume-value").textContent = this.value;
+applyAudioSettings(); T99.Storage.saveSettings(settings);
+playSe("strategy");
+});
+$("set-muted").addEventListener("change", function () {
+settings.muted = this.checked;
+applyAudioSettings(); T99.Storage.saveSettings(settings);
+});
+$("set-shake").addEventListener("change", function () {
+settings.shake = this.checked; T99.Storage.saveSettings(settings);
+});
+}
+
+function escapeHtml(s) {
+return String(s).replace(/[&<>"']/g, function (c) {
+return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+});
+}
+
+/* ================= 試合開始・終了 ================= */
+function startMatch() {
+unlockAudio();
+saveName();
+stopLoop();
+countdownTimers.forEach(clearTimeout); countdownTimers = [];
+strategy = "random"; targetMode = "auto"; manualTargetId = null; selecting = false; candidateId = null;
+combo = 0; maxCombo = 0; correctKeys = 0; missKeys = 0; keyTimes = [];
+session = null; resultSaved = false; lastResult = null; promptDeck = makePromptDeck();
+
+engine = new T99.CpuMatch({
+playerName: profile.name,
+cpuLevel: settings.cpuLevel,
+onEvent: onEngineEvent
+});
+buildPanels();
+$("battle-log").innerHTML = "";
+$("player-name-display").textContent = profile.name;
+showScreen("game");
+T99.Audio.setScene("early");
+updateStrategyUI();
+updateAll();
+
+/* カウントダウン */
+var cd = $("countdown");
+cd.classList.remove("hidden");
+["3", "2", "1", "GO!"].forEach(function (label, i) {
+countdownTimers.push(setTimeout(function () {
+cd.textContent = label;
+playSe("count", { go: label === "GO!" });
+if (label === "GO!") {
+countdownTimers.push(setTimeout(function () { cd.classList.add("hidden");}, 450));
+engine.start();
+engine.setPlayerTarget(strategy, targetMode === "manual" ? manualTargetId : null, true);
+nextPrompt();
+log("試合開始！ 最後の1人を目指せ！");
+updateAll();
+}
+}, i * 600));
+});
+$("prompt-text").textContent = "まもなく開始…";
+$("prompt-kana").textContent = "";
+$("prompt-romaji").innerHTML = "";
+startLoop();
+}
+
+function quitToTitle() {
+stopLoop();
+countdownTimers.forEach(clearTimeout); countdownTimers = [];
+engine = null;
+profile = T99.Storage.loadProfile();
+$("player-name").value = profile.name;
+renderProfile();
+showScreen("title");
+T99.Audio.setScene("title");
+}
+
+function endMatch() {
+if (resultSaved ||!engine) return;
+resultSaved = true;
+var player = engine.player();
+var minutes = Math.max(engine.elapsed, 1) / 60;
+var speed = Math.round(correctKeys / minutes);
+var total = correctKeys + missKeys;
+var accuracy = total? Math.round(correctKeys / total * 1000) / 10: 100;
+lastResult = {
+name: profile.name,
+rank: player.rank || engine.aliveCount,
+ko: player.ko,
+maxCombo: maxCombo,
+speed: speed,
+accuracy: accuracy,
+timeSec: Math.round(engine.elapsed),
+difficulty: settings.cpuLevel,
+date: new Date().toISOString()
+};
+var recorded = T99.Storage.recordResult(lastResult);
+if (T99.OnlineRanking.configured() && profile.onlinePlayerId) {
+T99.OnlineRanking.submitCpuResult(profile.onlinePlayerId, lastResult);
+}
+profile = recorded.profile;
+
+var win = lastResult.rank === 1;
+var title = $("result-title");
+title.textContent = win? "優勝！": "試合終了";
+title.classList.toggle("win", win);
+$("result-rank-num").textContent = lastResult.rank;
+$("result-message").textContent = win
+? "99人の頂点に立った！見事なタイピングだった！"
+: lastResult.rank <= 10? "あと少しで優勝だった…！次こそ頂点へ。"
+: lastResult.rank <= 30? "上位に食い込んだ。戦略の切り替えでさらに上を目指そう。"
+: "序盤の集中攻撃に注意。カウンターととどめ狙いを使い分けよう。";
+$("result-ko").textContent = lastResult.ko;
+$("result-combo").textContent = lastResult.maxCombo;
+$("result-speed").textContent = lastResult.speed + " 打/分";
+$("result-accuracy").textContent = lastResult.accuracy + "%";
+$("result-time").textContent = formatTime(lastResult.timeSec);
+T99.Audio.setScene(win ? "win" : "lose");
+playSe(win ? "win" : "lose");
+setTimeout(function () { stopLoop(); showScreen("result");}, win? 900: 1200);
+}
+
+function formatTime(sec) {
+sec = Math.floor(sec);
+return Math.floor(sec / 60) + ":" + (sec % 60 < 10? "0": "") + (sec % 60);
+}
+
+/* X共有文（投稿画面を開くだけで自動投稿はしない） */
+function buildShareText(result) {
+return "\u3010TYPING 99\u301199人対戦タイピングで " + result.rank + "位！\n" +
+"KO数：" + result.ko + " / 最大コンボ：" + result.maxCombo +
+" / タイピング速度：" + result.speed + "打/分\n#TYPING99";
+}
+T99.buildShareText = buildShareText;
+
+/* ================= エンジンイベント ================= */
+function onEngineEvent(ev) {
+if (!engine) return;
+if (ev.type === "damage") {
+flashCard(ev.targetId);
+if (ev.targetId === 0) { playSe("hurt"); }
+} else if (ev.type === "ko") {
+var killer = ev.killerId!== null? engine.participants[ev.killerId]: null;
+var victim = engine.participants[ev.victimId];
+if (ev.killerId === 0) {
+log("💥 " + victim.name + " をKO！（" + victim.rank + "位）HP+5回復", "log-ko");
+playSe("ko");
+} else if (ev.victimId === 0) {
+log("💀 " + (killer? killer.name: "???") + " に倒された…（" + victim.rank + "位）", "log-danger");
+} else if (victim.rank <= 20 || ev.aliveCount % 10 === 0) {
+log(victim.name + " が脱落（" + victim.rank + "位）／ 残り" + ev.aliveCount + "人");
+}
+updatePanels();
+syncTargetModeAfterKo(ev.victimId);
+updateBattleBgm();
+} else if (ev.type === "paceup") {
+var warn = $("pace-warning");
+warn.textContent = "⚠ PACE UP! " + T99.PHASE_NAMES[ev.phase] + "：問題が長くなり、CPUが速くなる！";
+warn.classList.remove("hidden");
+playSe("paceup");
+updateBattleBgm();
+log("⚠ ペースアップ！ " + T99.PHASE_NAMES[ev.phase] + "に突入", "log-danger");
+setTimeout(function () { warn.classList.add("hidden");}, 2600);
+} else if (ev.type === "finish") {
+endMatch();
+}
+}
+
+function log(message, cls) {
+var box = $("battle-log");
+var line = document.createElement("div");
+if (cls) line.className = cls;
+line.textContent = message;
+box.appendChild(line);
+while (box.children.length > 3) box.removeChild(box.firstChild);
+}
+
+/* ================= お題・入力 ================= */
+function nextPrompt() {
+if (!engine || engine.finished) return;
+/* 未出題の問題からフェーズ別出題率で選ぶ（1試合中の重複なし） */
+var prompt = promptDeck.next(engine.phase);
+session = new T99.TypingSession(prompt);
+promptStartedAt = performance.now();
+var len = session.guideLength();
+promptTimeLimit = Math.min(26, Math.max(3.5, len * (0.62 - engine.phase * 0.05)));
+renderPrompt();
+}
+
+function renderPrompt() {
+if (!session) return;
+/* 問題の長さに応じて表示クラスを切り替え、文字サイズを自動調整する */
+var guideLen = session.guideLength();
+var lenClass = guideLen > 55 ? " len-xlong"
+: guideLen > 30 ? " len-long"
+: guideLen > 14 ? " len-medium" : "";
+$("prompt-box").className = "prompt-box" + lenClass;
+$("prompt-text").textContent = session.prompt.text;
+$("prompt-kana").textContent = session.prompt.kana;
+var d = session.display();
+$("prompt-romaji").innerHTML =
+'<span class="typed">' + escapeHtml(d.typed) + "</span>" +
+'<span class="current">' + escapeHtml(d.current) + "</span>" +
+'<span class="rest">' + escapeHtml(d.rest) + "</span>";
+}
+
+function recentCps() {
+var now = performance.now();
+keyTimes = keyTimes.filter(function (t) { return now - t < 8000;});
+if (keyTimes.length < 4) return 2.5;
+var span = Math.max((now - keyTimes[0]) / 1000, 1);
+return Math.min(7, Math.max(0.8, keyTimes.length / span));
+}
+
+/* 攻撃力：お題の長さ × 入力速度 × コンボ × フェーズ（長文ボーナス） */
+function calcDamage(guideLen, typingSec) {
+var cps = guideLen / Math.max(typingSec, 0.4);
+var speedFactor = Math.min(1.7, 0.7 + cps * 0.18);
+var longBonus = guideLen >= 20? 4: guideLen >= 14? 2: 0;
+var damage = (5 + Math.min(guideLen, 28) * 0.7) * speedFactor
++ Math.min(combo, 30) * 0.15
++ (engine? engine.phase * 1.2: 0) + longBonus;
+return Math.round(damage * 10) / 10;
+}
+
+function onCorrectPrompt() {
+combo += 1;
+maxCombo = Math.max(maxCombo, combo);
+var player = engine.player();
+player.combo = combo;
+player.maxCombo = maxCombo;
+engine.setPlayerAccuracy(correctKeys / Math.max(1, correctKeys + missKeys), combo);
+var typingSec = (performance.now() - promptStartedAt) / 1000;
+var damage = calcDamage(session.guideLength(), typingSec);
+var result = engine.playerAttack(damage);
+if (result) {
+var target = engine.participants[result.targetId];
+log("⚔ " + target.name + " に " + result.damage + " ダメージ！（" + combo + "コンボ）");
+playSe("attack");
+}
+if (/ん$/.test(session.prompt.kana)) swallowNUntil = performance.now() + 300;
+if (!engine.finished) nextPrompt();
+updateAll();
+}
+
+function onMiss() {
+missKeys += 1;
+combo = 0;
+if (engine) {
+engine.player().combo = 0;
+engine.setPlayerAccuracy(correctKeys / Math.max(1, correctKeys + missKeys), 0);
+}
+playSe("miss");
+var flash = $("miss-flash");
+flash.classList.remove("hidden");
+setTimeout(function () { flash.classList.add("hidden");}, 350);
+if (settings.shake) {
+var box = $("prompt-box");
+box.classList.remove("shake");
+void box.offsetWidth;
+box.classList.add("shake");
+}
+}
+
+/* 問題スキップ：HP5消費・コンボリセット・攻撃なし。
+   スキップした問題は出題済みとして記録済みのため再出題されない。
+   次の問題へ即移行するので時間切れペナルティは二重に適用されない。 */
+var lastSkipAt = 0;
+function skipPrompt() {
+if (!engine || !engine.running || engine.finished || !session) return false;
+var player = engine.player();
+if (!player.alive || player.hp <= 5) return false;
+/* 1回の操作でスキップ処理が重複しないようにする
+   （Spaceキーとボタン有効化が同時に発火した場合など） */
+var now = performance.now();
+if (now - lastSkipAt < 250) return false;
+lastSkipAt = now;
+player.hp = Math.max(0, Math.round((player.hp - 5) * 10) / 10);
+combo = 0;
+player.combo = 0;
+engine.setPlayerAccuracy(correctKeys / Math.max(1, correctKeys + missKeys), 0);
+log("⏭ 問題をスキップ（HP-5）");
+playSe("strategy");
+/* 現在の問題の入力状態を破棄してから次の未出題問題へ移行する。
+   nextPrompt() で制限時間タイマーも張り替わるため、
+   古い問題の時間切れペナルティは適用されない。 */
+session = null;
+swallowNUntil = 0;
+nextPrompt();
+updateAll();
+return true;
+}
+
+function onPromptTimeout() {
+if (!engine || engine.finished ||!engine.player().alive) return;
+onMiss();
+var player = engine.player();
+player.hp = Math.max(0, player.hp - 3);
+log("⏰ 時間切れ！ HP-3", "log-danger");
+if (player.hp <= 0) {
+var killer = player.lastAttackerId!== null? engine.participants[player.lastAttackerId]: null;
+engine.eliminate(killer, player);
+return;
+}
+nextPrompt();
+updateAll();
+}
+
+function handleTypingKey(ch) {
+if (!engine ||!engine.running || engine.finished ||!session) return;
+if (ch === "n" && performance.now() < swallowNUntil && session.typed === "") {
+swallowNUntil = 0;
+return; /* 語末「ん」の nn 入力の2打目 */
+}
+if (session.input(ch)) {
+correctKeys += 1;
+keyTimes.push(performance.now());
+playSe("key", { combo: combo });
+if (session.done) onCorrectPrompt();
+else renderPrompt();
+} else {
+onMiss();
+}
+updatePlayerStatus();
+}
+
+/* ================= 戦略・ターゲット ================= */
+var strategyToastTimer = null;
+function showStrategyToast(text) {
+var toast = $("strategy-toast");
+if (!toast) return;
+toast.textContent = text;
+toast.classList.remove("hidden", "show");
+void toast.offsetWidth; /* アニメーションを最初から再生する */
+toast.classList.add("show");
+clearTimeout(strategyToastTimer);
+strategyToastTimer = setTimeout(function () {
+toast.classList.add("hidden");
+toast.classList.remove("show");
+}, 800); /* 0.8秒後に自動消去。連続切り替え時はタイマーを張り替えて最新だけ表示 */
+}
+
+function setTargetMode(mode) {
+targetMode = mode;
+selecting = mode === "selecting";
+if (mode === "auto") { manualTargetId = null; candidateId = null; }
+if (mode === "manual") { candidateId = null; }
+}
+
+/* 自動モードへ戻る：手動固定を完全に解除し、戦略に従って対象を選び直す */
+function returnToAuto(toastText) {
+setTargetMode("auto");
+if (engine) engine.setPlayerTarget(strategy, null, true);
+if (toastText) showStrategyToast(toastText);
+updateStrategyUI();
+updateAll();
+}
+
+function setStrategy(next) {
+strategy = next;
+playSe("strategy");
+returnToAuto("戦略変更：" + STRATEGY_NAMES[strategy]);
+}
+
+function aliveCpuIds() {
+if (!engine) return [];
+return engine.participants.filter(function (p) { return p.alive && !p.isPlayer; })
+.map(function (p) { return p.id; });
+}
+
+function enterSelecting() {
+var ids = aliveCpuIds();
+if (!ids.length) return;
+var current = engine.player().currentTargetId;
+candidateId = (current !== null && ids.indexOf(current) !== -1) ? current : ids[0];
+manualTargetId = null;
+setTargetMode("selecting");
+updateStrategyUI();
+updateAll();
+}
+
+function moveCandidate(dir) {
+var ids = aliveCpuIds();
+if (!ids.length) return;
+var idx = ids.indexOf(candidateId);
+idx = (idx + dir + ids.length) % ids.length;
+candidateId = ids[idx];
+updateAll();
+}
+
+function confirmCandidate() {
+if (targetMode !== "selecting" || candidateId === null) return;
+manualTargetId = candidateId;
+setTargetMode("manual");
+if (engine) engine.setPlayerTarget(strategy, manualTargetId);
+showStrategyToast("🎯 " + engine.participants[manualTargetId].name + " を狙う");
+playSe("strategy");
+updateStrategyUI();
+updateAll();
+}
+
+function cancelManual() {
+returnToAuto("自動戦略：" + STRATEGY_NAMES[strategy]);
+}
+
+/* 手動ターゲット／選択候補が脱落したら、表示と内部状態を自動モードへ同期する */
+function syncTargetModeAfterKo(victimId) {
+if (targetMode === "manual" && victimId === manualTargetId) {
+returnToAuto("自動戦略：" + STRATEGY_NAMES[strategy]);
+} else if (targetMode === "selecting" && victimId === candidateId) {
+var ids = aliveCpuIds();
+candidateId = ids.length ? ids[0] : null;
+if (candidateId === null) returnToAuto(null);
+else updateAll();
+}
+}
+
+function updateStrategyUI() {
+document.querySelectorAll(".chip").forEach(function (chip) {
+chip.classList.toggle("active",
+chip.dataset.strategy === strategy && targetMode === "auto");
+});
+$("strategy-mode").textContent = targetMode === "selecting"
+? "手動選択中（矢印キーで変更 / Enter確定 / Escで自動へ）"
+: targetMode === "manual" ? "手動ターゲット中（Esc／戦略ボタンで自動戦略へ）"
+: "自動：" + STRATEGY_NAMES[strategy];
+}
+
+/* ================= 描画 ================= */
+function buildPanels() {
+[["panel-left", 1, 49], ["panel-right", 50, 98]].forEach(function (cfg) {
+var panel = $(cfg[0]);
+panel.innerHTML = "";
+for (var id = cfg[1]; id <= cfg[2]; id++) {
+var p = engine.participants[id];
+var card = document.createElement("div");
+card.className = "cpu-card";
+card.id = "cpu-card-" + id;
+card.title = p.name;
+card.innerHTML =
+'<div class="cpu-name">' + escapeHtml(p.name) + "</div>" +
+'<div class="cpu-hp"><div class="cpu-hp-fill" style="width:100%"></div></div>' +
+'<div class="cpu-meta"><span class="cpu-ko">KO 0</span><span class="cpu-hp-num">120</span></div>';
+(function (cpuId) {
+card.addEventListener("click", function () {
+if (!engine || engine.finished) return;
+var target = engine.participants[cpuId];
+if (!target.alive) return;
+candidateId = cpuId;
+manualTargetId = null;
+setTargetMode("selecting");
+confirmCandidate();
+});
+})(id);
+panel.appendChild(card);
+}
+});
+}
+
+function flashCard(id) {
+if (id === 0) return;
+var card = $("cpu-card-" + id);
+if (!card) return;
+var now = performance.now();
+if (card.dataset.flashAt && now - Number(card.dataset.flashAt) < 250) return;
+card.dataset.flashAt = now;
+card.classList.add("hit");
+setTimeout(function () { card.classList.remove("hit");}, 300);
+}
+
+function updatePanels() {
+if (!engine) return;
+var playerTarget = engine.player().currentTargetId;
+for (var id = 1; id <= 98; id++) {
+var p = engine.participants[id];
+var card = $("cpu-card-" + id);
+if (!card) continue;
+var pct = Math.max(0, p.hp / p.maxHp * 100);
+card.querySelector(".cpu-hp-fill").style.width = pct + "%";
+card.classList.toggle("dead",!p.alive);
+card.classList.toggle("hp-mid", p.alive && pct <= 55 && pct > 28);
+card.classList.toggle("hp-low", p.alive && pct <= 28);
+card.classList.toggle("targeted", p.alive && id === playerTarget &&!selecting);
+card.classList.toggle("candidate", selecting && id === candidateId);
+card.classList.toggle("attacking-me", p.alive && p.currentTargetId === 0);
+var meta = p.alive? "KO " + p.ko: p.rank + "位";
+var koEl = card.querySelector(".cpu-ko");
+if (koEl.textContent!== meta) koEl.textContent = meta;
+var hpText = p.alive? String(Math.ceil(p.hp)): "脱落";
+var hpEl = card.querySelector(".cpu-hp-num");
+if (hpEl.textContent!== hpText) hpEl.textContent = hpText;
+}
+}
+
+function updatePlayerStatus() {
+if (!engine) return;
+var player = engine.player();
+var pct = Math.max(0, player.hp / player.maxHp * 100);
+$("player-hp-bar").style.width = pct + "%";
+document.querySelector(".bar-hp").classList.toggle("low", pct <= 28);
+$("player-hp-text").textContent = Math.ceil(player.hp) + " / " + player.maxHp;
+$("combo").textContent = combo;
+var skipBtn = $("btn-skip");
+if (skipBtn) skipBtn.disabled = !engine.running || engine.finished || player.hp <= 5;
+var minutes = Math.max(engine.elapsed, 1) / 60;
+$("stat-speed").textContent = Math.round(correctKeys / minutes);
+var total = correctKeys + missKeys;
+$("stat-accuracy").textContent = total? Math.round(correctKeys / total * 1000) / 10: 100;
+if (session && engine.running) {
+var len = session.guideLength();
+var estSec = len / recentCps();
+$("attack-power").textContent = calcDamage(len, estSec);
+} else {
+$("attack-power").textContent = "-";
+}
+}
+
+function updateTargetCard() {
+if (!engine) return;
+var focusId = selecting? candidateId: engine.player().currentTargetId;
+var target = focusId!== null && focusId!== undefined? engine.participants[focusId]: null;
+if (!target) {
+$("target-name").textContent = "---";
+$("target-hp-text").textContent = "";
+$("target-hp-bar").style.width = "0%";
+$("target-info").innerHTML = "";
+} else {
+$("target-name").textContent = (selecting? "選択中：": "") + target.name;
+$("target-hp-text").textContent = "HP " + Math.ceil(target.hp) + " / " + target.maxHp;
+$("target-hp-bar").style.width = Math.max(0, target.hp / target.maxHp * 100) + "%";
+$("target-info").innerHTML =
+"ターゲット情報：<b>" + escapeHtml(target.name) + "</b>" +
+"　KO <b>" + target.ko + "</b>" +
+"　入力速度 約<b>" + Math.round(target.speed * 60) + "打/分</b>" +
+"　正確率 約<b>" + Math.round(target.accuracy * 100) + "%</b>" +
+"　戦略 <b>" + STRATEGY_NAMES[target.strategy] + "</b>";
+}
+var attackers = engine.attackersTargeting(0);
+var warn = $("incoming-warning");
+if (attackers >= 2 && engine.player().alive) {
+warn.textContent = "⚠ " + attackers + "人から集中攻撃を受けている！";
+warn.classList.remove("hidden");
+} else {
+warn.classList.add("hidden");
+}
+}
+
+function updateHud() {
+if (!engine) return;
+var player = engine.player();
+$("hud-alive").textContent = engine.aliveCount;
+$("hud-time").textContent = formatTime(engine.elapsed);
+$("hud-ko").textContent = player.ko;
+$("hud-rank").textContent = player.alive? engine.aliveCount: player.rank;
+$("hud-phase").textContent = T99.PHASE_NAMES[engine.phase];
+}
+
+function updateAll() {
+updateHud();
+updatePanels();
+updatePlayerStatus();
+updateTargetCard();
+}
+
+/* ================= メインループ ================= */
+function startLoop() {
+stopLoop();
+lastFrameAt = performance.now();
+var frame = function (now) {
+rafId = requestAnimationFrame(frame);
+var dt = Math.min(0.05, (now - lastFrameAt) / 1000);
+lastFrameAt = now;
+if (!engine || screen!== "game") return;
+if (engine.running &&!engine.finished) {
+engine.player().speed = recentCps(); /* 強者狙いの判定に実測速度を使う */
+engine.tick(dt);
+/* お題の制限時間 */
+if (session &&!engine.finished) {
+var remain = promptTimeLimit - (now - promptStartedAt) / 1000;
+var bar = $("time-bar");
+bar.style.width = Math.max(0, remain / promptTimeLimit * 100) + "%";
+bar.parentElement.classList.toggle("danger", remain < promptTimeLimit * 0.3);
+if (remain <= 0) onPromptTimeout();
+}
+}
+if (now - lastPanelAt > 120) {
+lastPanelAt = now;
+updateAll();
+}
+};
+rafId = requestAnimationFrame(frame);
+}
+function stopLoop() {
+if (rafId!== null) cancelAnimationFrame(rafId);
+rafId = null;
+}
+
+/* ================= キーボード ================= */
+/* Spaceキーはタイピング入力処理より優先して検知する。
+   入力途中でも確実にスキップでき、画面スクロールも防ぐ。
+   e.keyだけでなくe.codeでも判定し、フォーカス中のボタン有効化と競合させない。 */
+document.addEventListener("keydown", function (e) {
+if (screen !== "game" || modalOpen()) return;
+if (e.ctrlKey || e.metaKey || e.altKey) return;
+if (e.code === "Space" || e.key === " " || e.key === "Spacebar") {
+e.preventDefault();
+e.stopPropagation();
+if (!e.repeat) skipPrompt();
+}
+}, true);
+
+document.addEventListener("keydown", function (e) {
+if (modalOpen()) {
+if (e.key === "Escape") closeModal();
+return;
+}
+if (screen!== "game") return;
+if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+var key = e.key;
+if (key === "Tab") {
+e.preventDefault();
+if (targetMode !== "selecting") enterSelecting();
+else moveCandidate(e.shiftKey? -1: 1);
+return;
+}
+if (key.indexOf("Arrow") === 0) {
+e.preventDefault(); /* ページスクロール等のブラウザ標準操作を防ぐ */
+if (e.repeat) return;
+if (targetMode === "selecting") {
+moveCandidate((key === "ArrowRight" || key === "ArrowDown")? 1: -1);
+} else {
+var map = { ArrowLeft: "random", ArrowUp: "counter", ArrowDown: "finisher", ArrowRight: "strong"};
+setStrategy(map[key]);
+}
+return;
+}
+if (key === "Enter") {
+e.preventDefault();
+if (targetMode === "selecting") confirmCandidate();
+return;
+}
+if (key === "Escape") {
+e.preventDefault();
+if (targetMode !== "auto") cancelManual();
+return;
+}
+if (key === "Backspace") { e.preventDefault(); return;}
+if (key.length === 1 && /[a-zA-Z-]/.test(key) &&!e.repeat) {
+handleTypingKey(key.toLowerCase());
+}
+});
+
+/* ================= 初期化 ================= */
+function init() {
+if (settings.sound === false && settings.muted === false &&
+    settings.bgmVolume === 0.7 && settings.seVolume === 0.8) {
+settings.muted = true; /* 旧「効果音OFF」設定を引き継ぐ */
+}
+applyAudioSettings();
+T99.Audio.setScene("title");
+document.addEventListener("pointerdown", unlockAudio);
+document.addEventListener("keydown", unlockAudio);
+$("player-name").value = profile.name;
+renderProfile();
+$("btn-save-name").addEventListener("click", function () {
+saveName();
+$("btn-save-name").textContent = "保存しました";
+setTimeout(function () { $("btn-save-name").textContent = "保存";}, 1400);
+});
+$("player-name").addEventListener("keydown", function (e) {
+if (e.key === "Enter") { e.preventDefault(); startMatch();}
+});
+$("btn-start-cpu").addEventListener("click", startMatch);
+$("btn-online").addEventListener("click", showOnline);
+$("btn-online-1v1").addEventListener("click", showOnline1v1);
+$("btn-ranking").addEventListener("click", showRanking);
+$("btn-settings").addEventListener("click", showSettings);
+$("btn-skip").addEventListener("click", function () { skipPrompt(); this.blur(); });
+$("btn-quit").addEventListener("click", quitToTitle);
+$("btn-retry").addEventListener("click", startMatch);
+$("btn-result-title").addEventListener("click", quitToTitle);
+$("btn-result-ranking").addEventListener("click", showRanking);
+$("btn-share-x").addEventListener("click", function () {
+if (!lastResult) return;
+var url = "https://x.com/intent/post?text=" + encodeURIComponent(buildShareText(lastResult));
+global.open(url, "_blank", "noopener");
+});
+$("modal-close").addEventListener("click", closeModal);
+$("modal-overlay").addEventListener("click", function (e) {
+if (e.target === this) closeModal();
+});
+document.querySelectorAll(".chip").forEach(function (chip) {
+chip.addEventListener("click", function () { setStrategy(chip.dataset.strategy); chip.blur(); });
+});
+showScreen("title");
+}
+
+/* 動作確認用フック（コンソールから状態を参照できる） */
+global.__T99 = {
+getEngine: function () { return engine;},
+getSession: function () { return session;},
+getState: function () {
+return {
+screen: screen, strategy: strategy, targetMode: targetMode, manualTargetId: manualTargetId,
+selecting: selecting, candidateId: candidateId,
+combo: combo, maxCombo: maxCombo,
+correctKeys: correctKeys, missKeys: missKeys, lastResult: lastResult
+};
+},
+getPromptDeck: function () { return promptDeck;},
+getOnlineLobby: function () { return onlineLobby;},
+updateBattleBgm: updateBattleBgm,
+showPrompt: function (prompt) {
+session = new T99.TypingSession(prompt);
+promptStartedAt = performance.now();
+promptTimeLimit = 60;
+renderPrompt();
+},
+nextPrompt: nextPrompt,
+startMatch: startMatch
+};
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+else init();
+})(typeof window!== "undefined"? window: globalThis);
