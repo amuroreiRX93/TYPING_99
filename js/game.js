@@ -232,7 +232,10 @@ $("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
 $("btn-o1-rematch").addEventListener("click", function () {
 if (this.disabled) return;
 this.disabled = true;
-if (online1v1) online1v1.disconnect();
+if (online1v1) {
+online1v1.onUpdate = function () {}; online1v1.onPrompt = null;
+try { online1v1.cancel(); } catch (e) {}
+}
 online1v1 = null; online1v1Session = null; online1v1Prompt = null;
 showOnline1v1();
 });
