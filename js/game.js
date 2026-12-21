@@ -423,7 +423,7 @@ backToTitleFromOnline();
 /* ===== カスタムルーム画面 =====
    表示と入力だけを担当。部屋・設定・HP・勝敗はサーバー側で管理される。 */
 var customRoom = null;
-var crSession = null;
+var crSession = null; var crPendingPrompt = null;
 var crPrompt = null;
 var crKeys = 0;
 var crMisses = 0;
@@ -598,6 +598,7 @@ playing: "対戦中", finished: "試合終了"
 if (!client.error) $("cr-status").textContent = statusText + (st.locked ? "（参加受付停止中）" : "");
 if (st.phase === "playing") {
 unlockAudio();
+if (crPendingPrompt && !crSession) { var _pp=crPendingPrompt; crPendingPrompt=null; startCustomRoomPrompt(_pp); }
 var aliveNow = st.battle ? st.battle.players.filter(function (p) { return p.hp > 0; }).length : st.playerCount;
 T99.Audio.setScene(onlineBattleScene(aliveNow, st.battle ? st.battle.remainingSec : null));
 } else if (st.phase === "waiting" || st.phase === "countdown") {
@@ -735,7 +736,7 @@ el.innerHTML = '<div class="result-wrap">' +
 '<button id="btn-cr-exit-title" class="btn" type="button">退出してタイトルへ</button>' +
 '</div></div>';
 var bx=$("btn-cr-share-x"); if(bx) bx.addEventListener("click",function(){global.open("https://x.com/intent/post?text="+encodeURIComponent("TYPING 99 カスタムルームで"+(r.rank!=null?r.rank+"位":"試合終了")+"！ スコア"+customRoomScore.score+"点"),"_blank","noopener");});
-var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){$("btn-cr-leave").classList.remove("hidden");client.result=null;customRoomScoreSaved=false;customRoomScore={score:0};var el2=$("cr-result");el2.classList.add("hidden");el2.innerHTML="";$("cr-battle").classList.add("hidden");renderCustomRoom(client);});
+var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){$("btn-cr-leave").classList.remove("hidden");client.result=null;customRoomScoreSaved=false;customRoomScore=makeScoreTracker();crSession=null;T99.Audio.setScene("title");var el2=$("cr-result");el2.classList.add("hidden");el2.innerHTML="";$("cr-battle").classList.add("hidden");renderCustomRoom(client);});
 var be=$("btn-cr-exit-title"); if(be) be.addEventListener("click",leaveCustomRoom);
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
@@ -789,6 +790,7 @@ allowSpectate: $("crs-spectate").checked
 }, null, $("crs-password").value);
 }
 function startCustomRoomPrompt(msg) {
+if (!customRoom || !customRoom.state || customRoom.state.phase !== "playing") { crPendingPrompt = msg; return; }
 var pool = T99.PROMPTS[msg.category] || T99.PROMPTS[0];
 var prompt = pool[msg.index % pool.length];
 crPrompt = msg;
