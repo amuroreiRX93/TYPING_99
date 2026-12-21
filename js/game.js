@@ -682,15 +682,15 @@ var _cards = battle.players.filter(function(p){return p.sessionId!==client.sessi
 var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
 var classes = "cr-player-card" + (p.sessionId === client.sessionId ? " me" : "") +
 (crTargetId === p.sessionId ? " target" : "") + (p.hp <= 0 ? " dead" : "");
-return '<div class="' + classes + '"><div class="cr-player-name">' + escapeHtml(p.name) +
-(p.sessionId === client.sessionId ? "（自分）" : "") + (p.hp <= 0 ? " 💀" : "") + "</div>" +
-'<div class="cr-player-hp"><div style="width:' + pct + '%"></div></div>' +
-"<div>HP " + Math.ceil(p.hp) + " ／ コンボ " + p.combo + "</div>" +
-(p.sessionId !== client.sessionId && p.hp > 0 ?
-'<button class="btn btn-small" data-cr-target="' + p.sessionId + '" type="button">狙う</button>' : "") +
-"</div>";
+return '<div class="cpu-card' + (crTargetId===p.sessionId?' targeted':'') + (p.hp<=0?' dead':'') + '" data-cr-target="' + p.sessionId + '">' +
+'<div class="cpu-name">' + escapeHtml(p.name) + '</div>' +
+'<div class="cpu-hp"><div class="cpu-hp-fill" style="width:' + pct + '%"></div></div>' +
+'<div class="cpu-meta"><span>KO ' + (p.ko||0) + '</span><span>' + Math.ceil(p.hp) + '</span></div></div>';
 });
 var _half = Math.ceil(_cards.length/2);
+var _cols = _cards.length<=2?1:_cards.length<=10?2:5;
+$("cr-panel-left").style.gridTemplateColumns="repeat("+_cols+",1fr)";
+$("cr-panel-right").style.gridTemplateColumns="repeat("+_cols+",1fr)";
 $("cr-panel-left").innerHTML = _cards.slice(0,_half).join("");
 $("cr-panel-right").innerHTML = _cards.slice(_half).join("");
 document.querySelectorAll("[data-cr-target]").forEach(function (btn) {
