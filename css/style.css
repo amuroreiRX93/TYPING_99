@@ -407,3 +407,10 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 @keyframes romaji-miss{0%{color:#ff5d5d;transform:translateX(-3px)}50%{transform:translateX(3px)}100%{color:inherit;transform:none}}
 .romaji-miss{animation:romaji-miss .22s ease}
 .romaji-miss .current{color:#ff5d5d}
+.o1-romaji .typed{color:#5b6b8c}
+.o1-romaji .rest{color:#fff}
+/* オンライン画面の縦中央配置（Flexbox） */
+#screen-online.active{display:flex;flex-direction:column;justify-content:center;min-height:100vh;overflow-y:auto}
+.online-screen-wrap{margin:auto;width:min(1180px,100%)}
+.online-screen-wrap .online-lobby{max-width:600px;margin:0 auto}
+.online-screen-wrap .online-form{max-width:560px;margin:0 auto}

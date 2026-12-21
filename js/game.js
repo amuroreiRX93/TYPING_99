@@ -64,9 +64,10 @@ return ["early", "mid", "late", "late"][engine.phase] || "early";
 /* オンライン対戦BGM（既存シーン流用、クロスフェードはAudio側） */
 function onlineBattleScene(aliveCount, remainingSec) {
 if (remainingSec !== null && remainingSec <= 30) return "final2";
-if (aliveCount <= 2) return "final2";
-if (aliveCount <= 10) return "final10";
-return "mid";
+if (aliveCount <= 10 && aliveCount > 2) return "final10";
+if (remainingSec !== null && remainingSec <= 60) return "late";
+if (remainingSec !== null && remainingSec <= 120) return "mid";
+return "early";
 }
 function updateBattleBgm() {
 if (screen === "game" && engine && !engine.finished) T99.Audio.setScene(battleScene());
@@ -340,6 +341,7 @@ function renderOnline1v1Romaji() {
 if (!online1v1Session || !$("o1-romaji")) return;
 var d = online1v1Session.display();
 $("o1-romaji").innerHTML =
+'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
 }
@@ -353,8 +355,8 @@ return;
 if (e.key.length !== 1) return;
 online1v1Keys += 1;
 var ok = online1v1Session.input(e.key);
-if (ok) online1v1Score.correctKey();
-else flashOnlineMiss("o1-romaji");
+if (ok) { online1v1Score.correctKey(); playSe("key", { combo: online1v1Score.combo }); }
+else { flashOnlineMiss("o1-romaji"); playSe("miss"); }
 if (!ok) online1v1Misses += 1;
 renderOnline1v1Romaji();
 if (online1v1Session.done) {
@@ -711,6 +713,7 @@ function renderCustomRoomRomaji() {
 if (!crSession || !$("cr-romaji")) return;
 var d = crSession.display();
 $("cr-romaji").innerHTML =
+'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
 }
@@ -734,8 +737,8 @@ return;
 if (e.key.length !== 1) return;
 crKeys += 1;
 var ok = crSession.input(e.key);
-if (ok) customRoomScore.correctKey();
-else flashOnlineMiss("cr-romaji");
+if (ok) { customRoomScore.correctKey(); playSe("key", { combo: customRoomScore.combo }); }
+else { flashOnlineMiss("cr-romaji"); playSe("miss"); }
 if (!ok) crMisses += 1;
 renderCustomRoomRomaji();
 if (crSession.done) {
