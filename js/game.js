@@ -315,7 +315,11 @@ hitCard.classList.add(mine ? "vs-attack-flash" : "vs-hit");
 if (op && op.hp <= 0) $("o1-op-card").classList.add("vs-ko");
 if (me && me.hp <= 0) $("o1-my-card").classList.add("vs-ko");
 if (op) $("o1-op-status").textContent = op.hp <= 0 ? "KO" : op.connected === false ? "切断中" : "対戦中";
-if (state.state === "finished" && state.result) {
+var localFinished = state.state === "playing" && me && opp && (me.hp <= 0 || opp.hp <= 0);
+if ((state.state === "finished" && state.result) || localFinished) {
+if (localFinished && !state.result) {
+state = Object.assign({}, state, { result: { draw: me.hp <= 0 && opp.hp <= 0, winnerSessionId: opp.hp <= 0 && me.hp > 0 ? state.sessionId : "opponent" } });
+}
 var r = state.result;
 var text = r.draw ? "引き分け" :
 (r.winnerSessionId === state.sessionId ? "勝利！" : "敗北");
