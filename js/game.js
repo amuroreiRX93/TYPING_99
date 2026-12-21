@@ -650,6 +650,7 @@ settingsEl.classList.add("hidden");
 var battle = st.battle;
 var crInBattle = st.phase === "playing" || st.phase === "countdown";
 var crFinished = st.phase === "finished" || !!client.result;
+if (st.phase === "waiting" && !client.result) { var _r=$("cr-result"); if(_r){_r.classList.add("hidden");_r.innerHTML="";} $("cr-battle").classList.add("hidden"); }
 $("cr-room-id-row").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-members").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-meta").classList.toggle("hidden", crInBattle || crFinished);
@@ -729,7 +730,7 @@ el.innerHTML = '<div class="result-wrap">' +
 '<button id="btn-cr-exit-title" class="btn" type="button">退出してタイトルへ</button>' +
 '</div></div>';
 var bx=$("btn-cr-share-x"); if(bx) bx.addEventListener("click",function(){global.open("https://x.com/intent/post?text="+encodeURIComponent("TYPING 99 カスタムルームで"+(r.rank!=null?r.rank+"位":"試合終了")+"！ スコア"+customRoomScore.score+"点"),"_blank","noopener");});
-var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){client.result=null;customRoomScoreSaved=false;renderCustomRoom(client);});
+var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){client.result=null;customRoomScoreSaved=false;customRoomScore={score:0};var el2=$("cr-result");el2.classList.add("hidden");el2.innerHTML="";$("cr-battle").classList.add("hidden");renderCustomRoom(client);});
 var be=$("btn-cr-exit-title"); if(be) be.addEventListener("click",leaveCustomRoom);
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
