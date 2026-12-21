@@ -188,6 +188,7 @@ var online1v1Prompt = null;
 var online1v1Keys = 0;
 var online1v1Misses = 0;
 var online1v1StartedAt = 0;
+var o1LastAttackSeen = null; /* 攻撃SEを1回だけ鳴らすための既読管理 */
 function showOnline1v1() {
 showOnlineScreen(
 '<div class="online-lobby">' +
@@ -219,12 +220,12 @@ showOnlineScreen(
 '<button id="btn-o1-cancel" class="btn" type="button">マッチングキャンセル</button>' +
 "</div>"
 );
-online1v1Score = makeScoreTracker(); online1v1ScoreSaved = false;
+online1v1Score = makeScoreTracker(); online1v1ScoreSaved = false; o1LastAttackSeen = null;
 online1v1 = new T99.Online1v1({ onUpdate: renderOnline1v1 });
 online1v1.onPrompt = startOnline1v1Prompt;
 $("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
 $("btn-o1-skip").addEventListener("click", function () {
-if (online1v1) online1v1.skip();
+if (online1v1) { playSe("strategy"); online1v1.skip(); }
 });
 document.addEventListener("keydown", online1v1Keydown);
 online1v1.connect(profile.name, profile.onlinePlayerId);
@@ -290,11 +291,15 @@ var koHit = state.lastAttack.hits && state.lastAttack.hits.some(function (h) { r
 $("o1-attack").textContent = koHit ? "KO！" :
 mine ? "攻撃！ " + state.lastAttack.damage + " ダメージ" :
 "被弾！ " + state.lastAttack.damage + " ダメージ";
+if (state.lastAttack !== o1LastAttackSeen) {
+o1LastAttackSeen = state.lastAttack;
+playSe(koHit ? "ko" : mine ? "attack" : "hurt");
 var hitCard = mine ? $("o1-op-card") : $("o1-my-card");
 if (hitCard) {
 hitCard.classList.remove("vs-hit", "vs-attack-flash");
 void hitCard.offsetWidth;
 hitCard.classList.add(mine ? "vs-attack-flash" : "vs-hit");
+}
 }
 }
 if (op && op.hp <= 0) $("o1-op-card").classList.add("vs-ko");
@@ -310,6 +315,7 @@ el.textContent = text + " ／ スコア " + online1v1Score.score + " 点";
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === state.sessionId ? "win" : "lose");
 if (!online1v1ScoreSaved) {
 online1v1ScoreSaved = true;
+if (!r.draw) playSe(r.winnerSessionId === state.sessionId ? "win" : "lose");
 var rec = T99.Storage.recordBestScore("online1v1", online1v1Score.score);
 el.textContent += "（自己ベスト " + rec.best + " 点）";
 }
@@ -349,7 +355,7 @@ function online1v1Keydown(e) {
 if (!online1v1 || online1v1.state !== "playing" || !online1v1Session) return;
 if (e.key === " " || e.code === "Space") {
 e.preventDefault();
-online1v1.skip();
+if (!e.repeat) { playSe("strategy"); online1v1.skip(); }
 return;
 }
 if (e.key.length !== 1) return;
@@ -386,6 +392,7 @@ var crStartedAt = 0;
 var crStrategy = "random";
 var crTargetId = null;
 var crHideRoomId = false;
+var crLastAttackSeen = null; /* 攻撃SEを1回だけ鳴らすための既読管理 */
 
 function showRoomCreate() {
 showOnlineScreen(
@@ -473,7 +480,7 @@ showOnlineScreen(
 '<button id="btn-cr-leave" class="btn" type="button">退出</button>' +
 '</div></div>'
 );
-customRoomScore = makeScoreTracker(); customRoomScoreSaved = false;
+customRoomScore = makeScoreTracker(); customRoomScoreSaved = false; crLastAttackSeen = null;
 customRoom = new T99.CustomRoomClient({ onUpdate: renderCustomRoom, onPrompt: startCustomRoomPrompt });
 crHideRoomId = false;
 $("btn-cr-copy-id").addEventListener("click", function () { copyText(customRoom.roomId); });
@@ -491,7 +498,7 @@ var locked = customRoom.state && customRoom.state.locked;
 customRoom.setLocked(!locked);
 });
 $("btn-cr-leave").addEventListener("click", leaveCustomRoom);
-$("btn-cr-skip").addEventListener("click", function () { customRoom.skip(); });
+$("btn-cr-skip").addEventListener("click", function () { playSe("strategy"); customRoom.skip(); });
 $("btn-cr-spectate").addEventListener("click", function () { customRoom.spectate(); });
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
 btn.addEventListener("click", function () {
@@ -637,6 +644,13 @@ $("btn-cr-spectate").classList.toggle("hidden", !(me.hp <= 0 && st.phase === "pl
 if (client.lastAttack) {
 $("cr-attack").textContent = client.lastAttack.from === client.sessionId ?
 "攻撃！ " + client.lastAttack.damage + " ダメージ" : "被弾！ " + client.lastAttack.damage + " ダメージ";
+if (client.lastAttack !== crLastAttackSeen) {
+crLastAttackSeen = client.lastAttack;
+var crHits = client.lastAttack.hits || [];
+var crKo = crHits.some(function (h) { return h.hp <= 0; });
+if (client.lastAttack.from === client.sessionId) playSe(crKo ? "ko" : "attack");
+else if (crHits.some(function (h) { return h.sessionId === client.sessionId; })) playSe("hurt");
+}
 }
 if (client.result && st.phase !== "playing") {
 var r = client.result;
@@ -648,6 +662,7 @@ el.textContent = (r.draw ? "引き分け" :
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
 customRoomScoreSaved = true;
+if (!r.draw) playSe(r.winnerSessionId === client.sessionId ? "win" : "lose");
 var rec2 = T99.Storage.recordBestScore("custom", customRoomScore.score);
 el.textContent += "（自己ベスト " + rec2.best + " 点）";
 }
@@ -731,7 +746,7 @@ if (e.key === "Escape") { crStrategy = "random"; crTargetId = null; return; }
 if (!crSession) return;
 if (e.key === " " || e.code === "Space") {
 e.preventDefault();
-customRoom.skip();
+if (!e.repeat) { playSe("strategy"); customRoom.skip(); }
 return;
 }
 if (e.key.length !== 1) return;
