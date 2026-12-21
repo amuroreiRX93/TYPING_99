@@ -217,13 +217,20 @@ showOnlineScreen(
 '<div class="vs-stat" id="o1-op-status">対戦中</div></div>' +
 '</div></div>' +
 '<div id="o1-result" class="o1-result hidden"></div>' +
+'<button id="btn-o1-rematch" class="btn btn-primary hidden" type="button">もう一度対戦</button> ' +
 '<button id="btn-o1-cancel" class="btn" type="button">マッチングキャンセル</button>' +
 "</div>"
 );
 online1v1Score = makeScoreTracker(); online1v1ScoreSaved = false; o1LastAttackSeen = null;
+online1v1TotalKeys = 0; online1v1TotalMisses = 0; online1v1MatchStartAt = Date.now();
 online1v1 = new T99.Online1v1({ onUpdate: renderOnline1v1 });
 online1v1.onPrompt = startOnline1v1Prompt;
 $("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
+$("btn-o1-rematch").addEventListener("click", function () {
+if (online1v1) online1v1.disconnect();
+online1v1 = null; online1v1Session = null;
+startOnline1v1();
+});
 $("btn-o1-skip").addEventListener("click", function () {
 if (online1v1) { playSe("strategy"); online1v1.skip(); }
 });
@@ -311,13 +318,21 @@ var text = r.draw ? "引き分け" :
 (r.winnerSessionId === state.sessionId ? "勝利！" : "敗北");
 var el = $("o1-result");
 el.classList.remove("hidden");
-el.textContent = text + " ／ スコア " + online1v1Score.score + " 点";
+var mins = Math.max(1 / 60, (Date.now() - (online1v1MatchStartAt || Date.now())) / 60000);
+var speed = Math.round((online1v1TotalKeys || 0) / mins);
+var acc = online1v1TotalKeys ? Math.round(1000 * (online1v1TotalKeys - (online1v1TotalMisses || 0)) / online1v1TotalKeys) / 10 : 100;
+el.innerHTML = '<div class="o1-result-title">' + text + '</div>' +
+'<div class="o1-result-stats">スコア <strong>' + online1v1Score.score + '</strong> 点 ／ 自己ベスト <strong>' + best + '</strong> 点<br>' +
+'KO数 <strong>' + (r.draw ? 0 : r.winnerSessionId === state.sessionId ? 1 : 0) + '</strong> ／ タイピング速度 <strong>' + speed + '</strong> 打/分 ／ 正確率 <strong>' + acc + '%</strong></div>';
+document.querySelector(".vs-prompt-box").classList.add("hidden");
+$("btn-o1-skip").classList.add("hidden");
+$("btn-o1-rematch").classList.remove("hidden");
+$("btn-o1-cancel").textContent = "タイトルへ";
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === state.sessionId ? "win" : "lose");
 if (!online1v1ScoreSaved) {
 online1v1ScoreSaved = true;
 if (!r.draw) playSe(r.winnerSessionId === state.sessionId ? "win" : "lose");
-var rec = T99.Storage.recordBestScore("online1v1", online1v1Score.score);
-el.textContent += "（自己ベスト " + rec.best + " 点）";
+T99.Storage.recordBestScore("online1v1", online1v1Score.score);
 }
 }
 }
@@ -359,11 +374,11 @@ if (!e.repeat) { playSe("strategy"); online1v1.skip(); }
 return;
 }
 if (e.key.length !== 1) return;
-online1v1Keys += 1;
+online1v1Keys += 1; online1v1TotalKeys = (online1v1TotalKeys || 0) + 1;
 var ok = online1v1Session.input(e.key);
 if (ok) { online1v1Score.correctKey(); playSe("key", { combo: online1v1Score.combo }); }
 else { flashOnlineMiss("o1-romaji"); playSe("miss"); }
-if (!ok) online1v1Misses += 1;
+if (!ok) { online1v1Misses += 1; online1v1TotalMisses = (online1v1TotalMisses || 0) + 1; }
 renderOnline1v1Romaji();
 if (online1v1Session.done) {
 online1v1Score.promptComplete();
