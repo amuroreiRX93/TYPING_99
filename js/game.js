@@ -230,9 +230,11 @@ online1v1 = new T99.Online1v1({ onUpdate: renderOnline1v1 });
 online1v1.onPrompt = startOnline1v1Prompt;
 $("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
 $("btn-o1-rematch").addEventListener("click", function () {
+if (this.disabled) return;
+this.disabled = true;
 if (online1v1) online1v1.disconnect();
-online1v1 = null; online1v1Session = null;
-startOnline1v1();
+online1v1 = null; online1v1Session = null; online1v1Prompt = null;
+showOnline1v1();
 });
 $("btn-o1-skip").addEventListener("click", function () {
 if (online1v1) { playSe("strategy"); online1v1.skip(); }
