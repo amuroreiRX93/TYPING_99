@@ -497,14 +497,21 @@ showOnlineScreen(
 '<div id="cr-members" class="online-participants"></div>' +
 '<div id="cr-settings" class="room-form hidden"></div>' +
 '<div id="cr-battle" class="hidden">' +
+'<header class="hud-top">' +
+'<div class="hud-item"><span class="hud-label">残り</span><span id="cr-alive" class="hud-value">-</span><span class="hud-unit">人</span></div>' +
+'<div class="hud-item"><span class="hud-label">残り時間</span><span id="cr-time" class="hud-value">-</span></div>' +
+'<div class="hud-item"><span class="hud-label">スコア</span><span id="cr-score" class="hud-value">0</span></div>' +
+'</header>' +
+'<main class="battle-layout">' +
+'<aside id="cr-panel-left" class="side-panel"></aside>' +
+'<div class="center-panel">' +
 '<div id="cr-spectate-banner" class="cr-spectate-banner hidden">観戦モード（攻撃できません）</div>' +
-'<div id="cr-players" class="cr-players"></div>' +
-'<div class="o1-meta">残り <span id="cr-time">-</span> ／ 生存 <span id="cr-alive">-</span>人 ／ コンボ <span id="cr-combo">0</span> ／ スコア <span id="cr-score">0</span></div>' +
-'<div class="vs-prompt-box"><div id="cr-prompt" class="o1-prompt"></div>' +
-'<div id="cr-kana" class="o1-kana"></div>' +
-'<div id="cr-romaji" class="o1-romaji"></div></div>' +
-'<div id="cr-attack" class="o1-attack"></div>' +
-'<div class="cr-strategy" id="cr-strategy">' +
+'<div class="prompt-box"><div id="cr-prompt" class="prompt-text"></div>' +
+'<div id="cr-kana" class="prompt-kana"></div>' +
+'<div id="cr-romaji" class="prompt-romaji"></div></div>' +
+'<div class="player-status"><div class="status-row"><span class="combo-wrap"><span id="cr-combo" class="combo">0</span> COMBO</span></div></div>' +
+'<div id="cr-attack" class="battle-log"></div>' +
+'<div class="cr-strategy strategy-bar" id="cr-strategy">' +
 '<button class="btn btn-small" data-cr-strategy="random" type="button">← ランダム</button>' +
 '<button class="btn btn-small" data-cr-strategy="counter" type="button">↑ カウンター</button>' +
 '<button class="btn btn-small" data-cr-strategy="finisher" type="button">↓ とどめ狙い</button>' +
@@ -512,6 +519,8 @@ showOnlineScreen(
 '<button id="btn-cr-skip" class="btn btn-small" type="button">スキップ</button>' +
 '<button id="btn-cr-spectate" class="btn btn-small hidden" type="button">観戦する</button>' +
 '</div></div>' +
+'<aside id="cr-panel-right" class="side-panel"></aside>' +
+'</main></div>' +
 '<div id="cr-result" class="o1-result hidden"></div>' +
 '<div class="cr-actions">' +
 '<button id="btn-cr-start" class="btn btn-main hidden" type="button">対戦開始</button> ' +
@@ -669,8 +678,7 @@ if (battle.remainingSec !== null) {
 var m = Math.floor(battle.remainingSec / 60), sec = battle.remainingSec % 60;
 $("cr-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
 }
-$("cr-players").className = "cr-players density-" + (battle.players.length<=2?"2":battle.players.length<=10?"10":battle.players.length<=50?"50":"99");
-$("cr-players").innerHTML = battle.players.map(function (p) {
+var _cards = battle.players.filter(function(p){return p.sessionId!==client.sessionId;}).map(function (p) {
 var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
 var classes = "cr-player-card" + (p.sessionId === client.sessionId ? " me" : "") +
 (crTargetId === p.sessionId ? " target" : "") + (p.hp <= 0 ? " dead" : "");
@@ -681,7 +689,10 @@ return '<div class="' + classes + '"><div class="cr-player-name">' + escapeHtml(
 (p.sessionId !== client.sessionId && p.hp > 0 ?
 '<button class="btn btn-small" data-cr-target="' + p.sessionId + '" type="button">狙う</button>' : "") +
 "</div>";
-}).join("");
+});
+var _half = Math.ceil(_cards.length/2);
+$("cr-panel-left").innerHTML = _cards.slice(0,_half).join("");
+$("cr-panel-right").innerHTML = _cards.slice(_half).join("");
 document.querySelectorAll("[data-cr-target]").forEach(function (btn) {
 btn.addEventListener("click", function () {
 crTargetId = btn.getAttribute("data-cr-target");
