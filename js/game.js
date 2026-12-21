@@ -68,7 +68,7 @@ if (screen === "game" && engine && !engine.finished) T99.Audio.setScene(battleSc
 /* ================= 画面遷移 ================= */
 function showScreen(name) {
 screen = name;
-["title", "game", "result"].forEach(function (s) {
+["title", "game", "result", "online"].forEach(function (s) {
 $("screen-" + s).classList.toggle("active", s === name);
 });
 }
@@ -99,8 +99,18 @@ el.innerHTML =
 }
 
 /* ================= モーダル ================= */
-function openModal(html) {
+/* オンライン専用画面へ遷移して描画（モーダルではない） */
+function showOnlineScreen(html) {
+$("online-screen-content").innerHTML = html;
+showScreen("online");
+window.scrollTo(0, 0);
+}
+function backToTitleFromOnline() {
+showScreen("title");
+}
+function openModal(html, wide) {
 $("modal-content").innerHTML = html;
+document.querySelector(".modal").classList.toggle("modal-wide", !!wide);
 $("modal-overlay").classList.remove("hidden");
 }
 function closeModal() { $("modal-overlay").classList.add("hidden");}
@@ -171,22 +181,32 @@ var online1v1Keys = 0;
 var online1v1Misses = 0;
 var online1v1StartedAt = 0;
 function showOnline1v1() {
-openModal(
+showOnlineScreen(
 '<div class="online-lobby">' +
 '<h2 class="online-title">ONLINE 1VS1</h2>' +
 '<div class="online-status" id="o1-status">オンラインサービス未接続</div>' +
-'<div class="online-count"><span id="o1-count">0</span>/2</div>' +
+'<div class="online-count" id="o1-count-wrap"><span id="o1-count">0</span>/2</div>' +
 '<div id="o1-players" class="online-participants"><p class="empty-note">参加者はまだいません</p></div>' +
 '<div id="o1-battle" class="hidden">' +
-'<div class="o1-hp-row"><span id="o1-my-name"></span><div class="o1-hp-bar"><div id="o1-my-hp" class="o1-hp-fill"></div></div><span id="o1-my-hp-num">150</span></div>' +
-'<div class="o1-hp-row"><span id="o1-op-name"></span><div class="o1-hp-bar"><div id="o1-op-hp" class="o1-hp-fill enemy"></div></div><span id="o1-op-hp-num">150</span></div>' +
-'<div class="o1-meta">残り <span id="o1-time">3:00</span> ／ コンボ <span id="o1-combo">0</span> ／ スコア <span id="o1-score">0</span></div>' +
-'<div id="o1-prompt" class="o1-prompt"></div>' +
+'<div class="vs-layout">' +
+'<div class="vs-side vs-me" id="o1-my-card"><div class="vs-name" id="o1-my-name"></div>' +
+'<div class="vs-hp-bar"><div id="o1-my-hp" class="vs-hp-fill"></div></div>' +
+'<div class="vs-hp-num">HP <span id="o1-my-hp-num">150</span></div>' +
+'<div class="vs-stat">スコア <strong id="o1-score">0</strong></div>' +
+'<div class="vs-stat">コンボ <strong id="o1-combo">0</strong></div></div>' +
+'<div class="vs-center">' +
+'<div class="o1-meta">残り <span id="o1-time">3:00</span> ／ <span id="o1-phase">序盤</span></div>' +
+'<div class="vs-prompt-box"><div id="o1-prompt" class="o1-prompt"></div>' +
 '<div id="o1-kana" class="o1-kana"></div>' +
-'<div id="o1-romaji" class="o1-romaji"></div>' +
+'<div id="o1-romaji" class="o1-romaji"></div></div>' +
 '<div id="o1-attack" class="o1-attack"></div>' +
 '<button id="btn-o1-skip" class="btn btn-small" type="button">スキップ（HP-5）</button>' +
-"</div>" +
+'</div>' +
+'<div class="vs-side vs-op" id="o1-op-card"><div class="vs-name" id="o1-op-name"></div>' +
+'<div class="vs-hp-bar"><div id="o1-op-hp" class="vs-hp-fill enemy"></div></div>' +
+'<div class="vs-hp-num">HP <span id="o1-op-hp-num">150</span></div>' +
+'<div class="vs-stat" id="o1-op-status">対戦中</div></div>' +
+'</div></div>' +
 '<div id="o1-result" class="o1-result hidden"></div>' +
 '<button id="btn-o1-cancel" class="btn" type="button">マッチングキャンセル</button>' +
 "</div>"
@@ -212,6 +232,8 @@ playing: "対戦中",
 finished: "試合終了"
 }[state.state] || state.state;
 $("o1-status").textContent = statusText;
+$("btn-o1-cancel").textContent = state.state === "playing" ? "対戦から退出" :
+state.state === "finished" ? "タイトルへ" : "マッチングキャンセル";
 $("o1-count").textContent = state.count;
 var list = $("o1-players");
 list.innerHTML = state.players.length ? state.players.map(function (p) {
@@ -221,6 +243,9 @@ var me = null, op = null;
 state.players.forEach(function (p) {
 if (p.sessionId === state.sessionId) me = p; else op = p;
 });
+var inBattle1v1 = state.state === "playing" || state.state === "countdown" || state.state === "finished";
+$("o1-count-wrap").classList.toggle("hidden", inBattle1v1);
+$("o1-players").classList.toggle("hidden", inBattle1v1);
 if (state.state === "playing" || state.state === "finished") {
 $("o1-battle").classList.remove("hidden");
 if (me) {
@@ -240,11 +265,27 @@ var m = Math.floor(state.remainingSec / 60), sec = state.remainingSec % 60;
 $("o1-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
 }
 }
-if (state.lastAttack) {
-$("o1-attack").textContent = state.lastAttack.from === state.sessionId ?
-"攻撃！ " + state.lastAttack.damage + " ダメージ" :
-"被弾！ " + state.lastAttack.damage + " ダメージ";
+if (state.remainingSec !== null) {
+var elapsed1v1 = 180 - state.remainingSec;
+$("o1-phase").textContent = elapsed1v1 < 35 ? "序盤" : elapsed1v1 < 80 ? "中盤" :
+elapsed1v1 < 135 ? "終盤（ペースアップ）" : "最終盤（ペースアップ）";
 }
+if (state.lastAttack) {
+var mine = state.lastAttack.from === state.sessionId;
+var koHit = state.lastAttack.hits && state.lastAttack.hits.some(function (h) { return h.hp <= 0; });
+$("o1-attack").textContent = koHit ? "KO！" :
+mine ? "攻撃！ " + state.lastAttack.damage + " ダメージ" :
+"被弾！ " + state.lastAttack.damage + " ダメージ";
+var hitCard = mine ? $("o1-op-card") : $("o1-my-card");
+if (hitCard) {
+hitCard.classList.remove("vs-hit", "vs-attack-flash");
+void hitCard.offsetWidth;
+hitCard.classList.add(mine ? "vs-attack-flash" : "vs-hit");
+}
+}
+if (op && op.hp <= 0) $("o1-op-card").classList.add("vs-ko");
+if (me && me.hp <= 0) $("o1-my-card").classList.add("vs-ko");
+if (op) $("o1-op-status").textContent = op.hp <= 0 ? "KO" : op.connected === false ? "切断中" : "対戦中";
 if (state.state === "finished" && state.result) {
 var r = state.result;
 var text = r.draw ? "引き分け" :
@@ -305,7 +346,8 @@ online1v1Session = null;
 function cancelOnline1v1() {
 document.removeEventListener("keydown", online1v1Keydown);
 if (online1v1) { online1v1.cancel(); online1v1 = null; }
-closeModal();
+online1v1Session = null;
+backToTitleFromOnline();
 }
 
 /* ===== カスタムルーム画面 =====
@@ -321,7 +363,7 @@ var crTargetId = null;
 var crHideRoomId = false;
 
 function showRoomCreate() {
-openModal(
+showOnlineScreen(
 '<div class="online-lobby">' +
 '<h2 class="online-title">カスタムルームを作成</h2>' +
 '<div class="room-form">' +
@@ -333,7 +375,7 @@ openModal(
 '<button id="btn-cr-create-cancel" class="btn" type="button">キャンセル</button>' +
 "</div>"
 );
-$("btn-cr-create-cancel").addEventListener("click", closeModal);
+$("btn-cr-create-cancel").addEventListener("click", backToTitleFromOnline);
 $("btn-cr-create-go").addEventListener("click", function () {
 var roomName = $("cr-room-name").value.trim() || "カスタムルーム";
 var password = $("cr-password").value;
@@ -348,7 +390,7 @@ enterCustomRoom(res.roomId, password, false);
 });
 }
 function showRoomJoin(prefillRoomId) {
-openModal(
+showOnlineScreen(
 '<div class="online-lobby">' +
 '<h2 class="online-title">カスタムルームに参加</h2>' +
 '<div class="room-form">' +
@@ -361,7 +403,7 @@ openModal(
 '<button id="btn-cr-join-cancel" class="btn" type="button">キャンセル</button>' +
 "</div>"
 );
-$("btn-cr-join-cancel").addEventListener("click", closeModal);
+$("btn-cr-join-cancel").addEventListener("click", backToTitleFromOnline);
 $("btn-cr-join-go").addEventListener("click", function () {
 var roomId = $("cr-join-id").value.trim().toUpperCase();
 if (!/^[A-Z0-9]{6}$/.test(roomId)) {
@@ -372,11 +414,11 @@ enterCustomRoom(roomId, $("cr-join-password").value, $("cr-join-spectator").chec
 });
 }
 function enterCustomRoom(roomId, password, spectator) {
-openModal(
+showOnlineScreen(
 '<div class="online-lobby">' +
 '<h2 class="online-title" id="cr-title">カスタムルーム</h2>' +
 '<div class="online-status" id="cr-status">サーバーへ接続中…</div>' +
-'<div class="cr-room-id-row">ルームID: <strong id="cr-room-id">------</strong> ' +
+'<div class="cr-room-id-row" id="cr-room-id-row">ルームID: <strong id="cr-room-id">------</strong> ' +
 '<button id="btn-cr-copy-id" class="btn btn-small" type="button">IDをコピー</button> ' +
 '<button id="btn-cr-copy-link" class="btn btn-small" type="button">招待リンクをコピー</button> ' +
 '<button id="btn-cr-hide-id" class="btn btn-small" type="button">IDを隠す</button></div>' +
@@ -384,11 +426,12 @@ openModal(
 '<div id="cr-members" class="online-participants"></div>' +
 '<div id="cr-settings" class="room-form hidden"></div>' +
 '<div id="cr-battle" class="hidden">' +
-'<div id="cr-players"></div>' +
+'<div id="cr-spectate-banner" class="cr-spectate-banner hidden">観戦モード（攻撃できません）</div>' +
+'<div id="cr-players" class="cr-players"></div>' +
 '<div class="o1-meta">残り <span id="cr-time">-</span> ／ 生存 <span id="cr-alive">-</span>人 ／ コンボ <span id="cr-combo">0</span> ／ スコア <span id="cr-score">0</span></div>' +
-'<div id="cr-prompt" class="o1-prompt"></div>' +
+'<div class="vs-prompt-box"><div id="cr-prompt" class="o1-prompt"></div>' +
 '<div id="cr-kana" class="o1-kana"></div>' +
-'<div id="cr-romaji" class="o1-romaji"></div>' +
+'<div id="cr-romaji" class="o1-romaji"></div></div>' +
 '<div id="cr-attack" class="o1-attack"></div>' +
 '<div class="cr-strategy" id="cr-strategy">' +
 '<button class="btn btn-small" data-cr-strategy="random" type="button">← ランダム</button>' +
@@ -444,7 +487,7 @@ function leaveCustomRoom() {
 document.removeEventListener("keydown", customRoomKeydown);
 if (customRoom) { customRoom.leave(); customRoom = null; }
 crSession = null;
-closeModal();
+backToTitleFromOnline();
 }
 function crSettingsText(s) {
 var category = ["短文のみ", "中程度のみ", "長文のみ", "超長文のみ"][s.category] || "全カテゴリ";
@@ -459,7 +502,8 @@ if (!$("cr-status")) return;
 if (client.kicked) { $("cr-status").textContent = "ホストにキックされました"; return; }
 if (client.error) { $("cr-status").textContent = client.error; }
 var st = client.state;
-$("cr-room-id").textContent = crHideRoomId ? "******" : (client.roomId || "------");
+var inBattle = st && (st.phase === "playing" || st.phase === "countdown");
+$("cr-room-id").textContent = (crHideRoomId || inBattle) ? "******" : (client.roomId || "------");
 if (!st) {
 if (!client.error) $("cr-status").textContent = client.connected ? "入室中…" : "オンラインサービス未接続";
 return;
@@ -471,11 +515,21 @@ waiting: "待機中", countdown: "開始まで " + client.countdown + " 秒",
 playing: "対戦中", finished: "試合終了"
 }[st.phase] || st.phase;
 if (!client.error) $("cr-status").textContent = statusText + (st.locked ? "（参加受付停止中）" : "");
-$("cr-meta").textContent =
-"参加 " + st.playerCount + "/" + st.settings.maxPlayers + "人" +
-" ／ ホスト: " + (host ? host.name : "-") +
-" ／ " + crSettingsText(st.settings) +
-(st.hasPassword ? " ／ パスワードあり" : "");
+$("btn-cr-leave").textContent = st.phase === "playing" ? "対戦から退出" :
+st.phase === "finished" ? "タイトルへ" : "退出";
+$("cr-meta").innerHTML =
+'<div class="cr-settings-cards">' +
+'<div class="cr-settings-card"><span>参加</span>' + st.playerCount + "/" + st.settings.maxPlayers + "人</div>" +
+'<div class="cr-settings-card"><span>ホスト</span>' + escapeHtml(host ? host.name : "-") + "</div>" +
+'<div class="cr-settings-card"><span>初期HP</span>' + st.settings.initialHp + "</div>" +
+'<div class="cr-settings-card"><span>制限時間</span>' + Math.round(st.settings.timeLimitSec / 60) + "分</div>" +
+'<div class="cr-settings-card"><span>難易度</span>' + difficultyLabel(st.settings.difficulty) + "</div>" +
+'<div class="cr-settings-card"><span>問題</span>' + (["短文のみ","中程度のみ","長文のみ","超長文のみ"][st.settings.category] || "全カテゴリ") + "</div>" +
+'<div class="cr-settings-card"><span>スキップ</span>' + (st.settings.allowSkip ? "可（HP-" + st.settings.skipCostHp + "）" : "禁止") + "</div>" +
+'<div class="cr-settings-card"><span>ペースアップ</span>' + (st.settings.paceUp ? "ON" : "OFF") + "</div>" +
+'<div class="cr-settings-card"><span>観戦</span>' + (st.settings.allowSpectate ? "可" : "不可") + "</div>" +
+(st.hasPassword ? '<div class="cr-settings-card"><span>パスワード</span>あり</div>' : "") +
+"</div>";
 var isHost = client.isHost();
 $("cr-members").innerHTML = st.members.map(function (m) {
 var label = escapeHtml(m.name) + (m.isHost ? "（ホスト）" : "") +
@@ -506,6 +560,10 @@ settingsEl.classList.add("hidden");
 }
 /* 対戦表示 */
 var battle = st.battle;
+var crInBattle = st.phase === "playing" || st.phase === "countdown";
+$("cr-room-id-row").classList.toggle("hidden", crInBattle);
+$("cr-members").classList.toggle("hidden", crInBattle);
+$("cr-meta").classList.toggle("hidden", crInBattle);
 if (battle && (st.phase === "playing" || st.phase === "countdown" || st.phase === "finished")) {
 $("cr-battle").classList.remove("hidden");
 var alive = battle.players.filter(function (p) { return p.hp > 0; }).length;
@@ -516,10 +574,12 @@ $("cr-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
 }
 $("cr-players").innerHTML = battle.players.map(function (p) {
 var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
-var targetMark = (crTargetId === p.sessionId) ? " ◎" : "";
-return '<div class="o1-hp-row"><span>' + escapeHtml(p.name) + targetMark + '</span>' +
-'<div class="o1-hp-bar"><div class="o1-hp-fill' + (p.sessionId === client.sessionId ? "" : " enemy") +
-'" style="width:' + pct + '%"></div></div><span>' + Math.ceil(p.hp) + "</span>" +
+var classes = "cr-player-card" + (p.sessionId === client.sessionId ? " me" : "") +
+(crTargetId === p.sessionId ? " target" : "") + (p.hp <= 0 ? " dead" : "");
+return '<div class="' + classes + '"><div class="cr-player-name">' + escapeHtml(p.name) +
+(p.sessionId === client.sessionId ? "（自分）" : "") + (p.hp <= 0 ? " 💀" : "") + "</div>" +
+'<div class="cr-player-hp"><div style="width:' + pct + '%"></div></div>' +
+"<div>HP " + Math.ceil(p.hp) + " ／ コンボ " + p.combo + "</div>" +
 (p.sessionId !== client.sessionId && p.hp > 0 ?
 '<button class="btn btn-small" data-cr-target="' + p.sessionId + '" type="button">狙う</button>' : "") +
 "</div>";
@@ -532,6 +592,9 @@ renderCustomRoom(customRoom);
 });
 });
 var me = battle.players.find(function (p) { return p.sessionId === client.sessionId; });
+var myMember = st.members.find(function (m) { return m.sessionId === client.sessionId; });
+$("cr-spectate-banner").classList.toggle("hidden",
+!(myMember && myMember.spectator));
 if (me) {
 $("cr-combo").textContent = me.combo;
 $("cr-score").textContent = customRoomScore.score;

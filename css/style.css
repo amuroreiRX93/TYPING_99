@@ -358,3 +358,47 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 .result-score-area{justify-content:center;text-align:center}
 }
 .result-stats dd{white-space:nowrap;font-size:1.3rem}
+
+/* ===== オンライン対戦UI（CPU戦デザイン準拠） ===== */
+.online-lobby{max-width:1100px;margin:0 auto}
+.vs-layout{display:grid;grid-template-columns:200px 1fr 200px;gap:14px;align-items:stretch;margin:14px 0}
+.vs-side{background:rgba(24,34,66,.85);border:1px solid var(--border);border-radius:14px;padding:16px 14px;text-align:center}
+.vs-me{border-color:var(--cyan)}
+.vs-op{border-color:#e5484d}
+.vs-name{font-size:1.25rem;font-weight:900;overflow-wrap:anywhere;margin-bottom:10px}
+.vs-hp-bar{height:20px;background:#0d1430;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.vs-hp-fill{height:100%;background:linear-gradient(90deg,#37d67a,#8be04e);transition:width .35s ease}
+.vs-hp-fill.enemy{background:linear-gradient(90deg,#e5484d,#ff8a5c)}
+.vs-hp-num{font-weight:900;font-size:1.2rem;margin:8px 0}
+.vs-stat{color:var(--muted);font-weight:700;margin:6px 0}
+.vs-stat strong{color:var(--text);font-size:1.2rem}
+.vs-center{text-align:center;min-width:0}
+.vs-prompt-box{background:rgba(13,20,48,.9);border:1px solid var(--border);border-radius:14px;padding:20px 16px;margin:10px 0;overflow:hidden}
+.vs-prompt-box .o1-prompt{font-size:2rem;line-height:1.35;overflow-wrap:anywhere}
+.vs-prompt-box .o1-kana{font-size:1.05rem;overflow-wrap:anywhere}
+.vs-prompt-box .o1-romaji{font-size:1.35rem;overflow-wrap:anywhere}
+@keyframes vs-hit{0%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(6px)}100%{transform:translateX(0)}}
+@keyframes vs-flash{0%{box-shadow:0 0 0 0 rgba(255,210,63,.9)}100%{box-shadow:0 0 0 18px rgba(255,210,63,0)}}
+.vs-hit{animation:vs-hit .3s ease}
+.vs-attack-flash{animation:vs-flash .45s ease}
+.vs-ko{opacity:.45;filter:grayscale(1)}
+.cr-players{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0;max-height:300px;overflow-y:auto}
+.cr-player-card{background:rgba(24,34,66,.85);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:left}
+.cr-player-card.me{border-color:var(--cyan)}
+.cr-player-card.target{border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,210,63,.55)}
+.cr-player-card.dead{opacity:.4;filter:grayscale(1)}
+.cr-player-name{font-weight:900;overflow-wrap:anywhere}
+.cr-player-hp{height:12px;background:#0d1430;border-radius:999px;overflow:hidden;margin:6px 0}
+.cr-player-hp>div{height:100%;background:linear-gradient(90deg,#37d67a,#8be04e);transition:width .35s ease}
+.cr-player-card.dead .cr-player-hp>div{background:#666}
+.cr-spectate-banner{background:rgba(255,210,63,.16);border:1px solid var(--accent);color:var(--accent);font-weight:900;border-radius:10px;padding:8px;margin:10px 0}
+.cr-settings-cards{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0}
+.cr-settings-card{background:rgba(24,34,66,.85);border:1px solid var(--border);border-radius:10px;padding:8px 14px;font-weight:800}
+.cr-settings-card span{color:var(--muted);font-weight:700;margin-right:6px}
+@media (max-width:900px){
+.vs-layout{grid-template-columns:1fr}
+.vs-prompt-box .o1-prompt{font-size:1.5rem}
+}
+.modal-wide{width:min(1180px,100%)}
+.online-screen-wrap{width:min(1180px,100%);margin:0 auto;padding:18px 12px}
+#screen-online.active{display:block;min-height:100vh}
