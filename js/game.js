@@ -726,7 +726,7 @@ var r = client.result;
 var el = $("cr-result");
 var _meIdx = (r.players||[]).findIndex(function(p){return p.sessionId===client.sessionId;});
 var _me = _meIdx>=0 ? r.players[_meIdx] : {};
-r.rank = _meIdx>=0 ? _meIdx+1 : null; r.koCount=_me.ko; r.maxCombo=_me.maxCombo; r.speed=_me.speed; r.accuracy=_me.accuracy;
+r.rank = _meIdx>=0 ? _meIdx+1 : null; r.koCount=_me.ko; r.maxCombo=_me.maxCombo; r.speed=_me.speed; r.accuracy=_me.accuracy; r.survivalSec=_me.survivalSec;
 $("btn-cr-leave").classList.add("hidden");
 $("cr-status").textContent = "試合終了";
 el.classList.remove("hidden");

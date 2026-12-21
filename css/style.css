@@ -447,3 +447,10 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 .cr-players.density-10{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 .cr-players.density-50{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));font-size:12px}
 .cr-players.density-99{grid-template-columns:repeat(auto-fill,minmax(90px,1fr));font-size:11px}
+/* カスタム対戦: CPU戦と同じ全幅レイアウト */
+.online-screen-wrap:has(#cr-battle:not(.hidden)){width:98vw;max-width:none}
+.online-screen-wrap .online-lobby:has(#cr-battle:not(.hidden)){max-width:none;width:100%}
+#cr-battle .battle-layout{width:100%}
+#cr-battle .side-panel{min-width:220px}
+#cr-battle .cr-player-card{white-space:nowrap;word-break:keep-all;overflow:hidden}
+#cr-battle .cr-player-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
