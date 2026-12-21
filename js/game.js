@@ -115,6 +115,14 @@ window.scrollTo(0, 0);
 }
 function backToTitleFromOnline() {
 showScreen("title");
+/* 招待リンク ?room=ABC123 から参加画面を開く（タイトル表示の後） */
+(function () {
+var roomParam = new URLSearchParams(location.search).get("room");
+if (roomParam) {
+if (/^[A-Za-z0-9]{6}$/.test(roomParam)) showRoomJoin(roomParam.toUpperCase());
+else { showRoomJoin(""); var e=$("cr-join-error"); if(e) e.textContent="招待リンクのルームIDが無効です"; }
+}
+})();
 }
 function openModal(html, wide) {
 $("modal-content").innerHTML = html;
@@ -646,7 +654,10 @@ $("cr-room-id-row").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-members").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-meta").classList.toggle("hidden", crInBattle || crFinished);
 if (crFinished) {
-document.querySelectorAll("#cr-battle .vs-prompt-box, #cr-strategy, #btn-cr-skip").forEach(function (el) { el.classList.add("hidden"); });
+$("cr-battle").classList.add("hidden");
+$("btn-cr-start").classList.add("hidden");
+$("btn-cr-lock").classList.add("hidden");
+$("cr-settings").classList.add("hidden");
 }
 if (battle && (st.phase === "playing" || st.phase === "countdown" || st.phase === "finished")) {
 $("cr-battle").classList.remove("hidden");
@@ -700,15 +711,21 @@ if (client.result && st.phase !== "playing") {
 var r = client.result;
 var el = $("cr-result");
 el.classList.remove("hidden");
-el.textContent = (r.draw ? "引き分け" :
-(r.winnerSessionId === client.sessionId ? "優勝！" : "試合終了")) +
-" ／ スコア " + customRoomScore.score + " 点";
+var rankText = (r.rank != null ? r.rank + "位" : "記録なし");
+el.innerHTML = "<div class=\"o1-result-title\">" + (r.draw ? "引き分け" :
+(r.winnerSessionId === client.sessionId ? "優勝！" : "敗北")) + "</div>" +
+"<div>最終順位：" + rankText + "</div>" +
+"<div>最終スコア：" + customRoomScore.score + " 点</div>" +
+"<div>KO数：" + (r.koCount != null ? r.koCount : "記録なし") + "</div>" +
+"<div>最大コンボ：" + (r.maxCombo != null ? r.maxCombo : "記録なし") + "</div>" +
+"<div>タイピング速度：" + (r.speed != null ? r.speed + " 打/分" : "記録なし") + "</div>" +
+"<div>正確率：" + (r.accuracy != null ? r.accuracy + "%" : "記録なし") + "</div>";
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
 customRoomScoreSaved = true;
 if (!r.draw) playSe(r.winnerSessionId === client.sessionId ? "win" : "lose");
 var rec2 = T99.Storage.recordBestScore("custom", customRoomScore.score);
-el.textContent += "（自己ベスト " + rec2.best + " 点）";
+el.innerHTML += "<div>自己ベスト " + rec2.best + " 点</div>";
 }
 }
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
@@ -1664,11 +1681,6 @@ $("btn-online").addEventListener("click", showOnline);
 $("btn-online-1v1").addEventListener("click", showOnline1v1);
 $("btn-room-create").addEventListener("click", showRoomCreate);
 $("btn-room-join").addEventListener("click", function () { showRoomJoin(""); });
-/* 招待リンク ?room=ABC123 から参加画面を開く */
-(function () {
-var roomParam = new URLSearchParams(location.search).get("room");
-if (roomParam && /^[A-Za-z0-9]{6}$/.test(roomParam)) showRoomJoin(roomParam.toUpperCase());
-})();
 $("btn-ranking").addEventListener("click", showRanking);
 $("btn-settings").addEventListener("click", showSettings);
 $("btn-skip").addEventListener("click", function () { skipPrompt(); this.blur(); });
