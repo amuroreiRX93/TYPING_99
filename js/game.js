@@ -315,11 +315,15 @@ hitCard.classList.add(mine ? "vs-attack-flash" : "vs-hit");
 if (op && op.hp <= 0) $("o1-op-card").classList.add("vs-ko");
 if (me && me.hp <= 0) $("o1-my-card").classList.add("vs-ko");
 if (op) $("o1-op-status").textContent = op.hp <= 0 ? "KO" : op.connected === false ? "切断中" : "対戦中";
-var localFinished = state.state === "playing" && me && opp && (me.hp <= 0 || opp.hp <= 0);
-if ((state.state === "finished" && state.result) || localFinished) {
-if (localFinished && !state.result) {
-state = Object.assign({}, state, { result: { draw: me.hp <= 0 && opp.hp <= 0, winnerSessionId: opp.hp <= 0 && me.hp > 0 ? state.sessionId : "opponent" } });
+var hpZero = me && op && (me.hp <= 0 || op.hp <= 0);
+if (hpZero && !state.result) {
+document.querySelector(".vs-prompt-box").classList.add("hidden");
+$("btn-o1-skip").classList.add("hidden");
+var pendingEl = $("o1-result");
+pendingEl.classList.remove("hidden");
+pendingEl.innerHTML = '<div class="o1-result-title">結果確認中…</div>';
 }
+if (state.state === "finished" && state.result) {
 var r = state.result;
 var text = r.draw ? "引き分け" :
 (r.winnerSessionId === state.sessionId ? "勝利！" : "敗北");
@@ -329,7 +333,7 @@ var mins = Math.max(1 / 60, (Date.now() - (online1v1MatchStartAt || Date.now()))
 var speed = Math.round((online1v1TotalKeys || 0) / mins);
 var acc = online1v1TotalKeys ? Math.round(1000 * (online1v1TotalKeys - (online1v1TotalMisses || 0)) / online1v1TotalKeys) / 10 : 100;
 el.innerHTML = '<div class="o1-result-title">' + text + '</div>' +
-'<div class="o1-result-stats">スコア <strong>' + online1v1Score.score + '</strong> 点 ／ 自己ベスト <strong>' + best + '</strong> 点<br>' +
+'<div class="o1-result-stats">スコア <strong>' + online1v1Score.score + '</strong> 点 ／ 自己ベスト <strong>' + Math.max(online1v1Score.score, T99.Storage.loadBestScores().online1v1 || 0) + '</strong> 点<br>' +
 'KO数 <strong>' + (r.draw ? 0 : r.winnerSessionId === state.sessionId ? 1 : 0) + '</strong> ／ タイピング速度 <strong>' + speed + '</strong> 打/分 ／ 正確率 <strong>' + acc + '%</strong></div>';
 document.querySelector(".vs-prompt-box").classList.add("hidden");
 $("btn-o1-skip").classList.add("hidden");
