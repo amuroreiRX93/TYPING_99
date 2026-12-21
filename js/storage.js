@@ -24,7 +24,8 @@
 
   var DEFAULT_PROFILE = {
     name: "", games: 0, wins: 0, bestRank: null, totalKo: 0,
-    bestCombo: 0, bestSpeed: 0, bestAccuracy: 0, onlinePlayerId: null
+    bestCombo: 0, bestSpeed: 0, bestAccuracy: 0, onlinePlayerId: null,
+    bestScores: { cpu: 0, online1v1: 0, custom: 0 }
   };
   var DEFAULT_SETTINGS = { cpuLevel: "normal", sound: true, shake: true, bgmVolume: 0.7, seVolume: 0.8, muted: false };
 
@@ -50,6 +51,20 @@
       return Array.isArray(list) ? list : [];
     },
     /* 試合結果をローカルランキングへ記録し、自己ベストも更新する */
+    /* モード別自己ベストスコア（cpu / online1v1 / custom） */
+    recordBestScore: function (mode, score) {
+      var profile = this.loadProfile();
+      if (!profile.bestScores) profile.bestScores = { cpu: 0, online1v1: 0, custom: 0 };
+      var prev = profile.bestScores[mode] || 0;
+      if (score > prev) profile.bestScores[mode] = score;
+      this.saveProfile(profile);
+      return { best: profile.bestScores[mode], prevBest: prev, isNewBest: score > prev };
+    },
+    loadBestScores: function () {
+      var profile = this.loadProfile();
+      return profile.bestScores || { cpu: 0, online1v1: 0, custom: 0 };
+    },
+
     recordResult: function (result) {
       var rankings = this.loadRankings();
       rankings.push(result);
@@ -68,6 +83,8 @@
       profile.bestCombo = Math.max(profile.bestCombo, result.maxCombo);
       profile.bestSpeed = Math.max(profile.bestSpeed, result.speed);
       profile.bestAccuracy = Math.max(profile.bestAccuracy, result.accuracy);
+      if (!profile.bestScores) profile.bestScores = { cpu: 0, online1v1: 0, custom: 0 };
+      if (result.score) profile.bestScores.cpu = Math.max(profile.bestScores.cpu || 0, result.score);
       this.saveProfile(profile);
       return { rankings: rankings, profile: profile };
     },

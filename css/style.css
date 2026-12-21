@@ -225,7 +225,7 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 .result-rank-unit{font-size:2rem;margin-left:6px}
 .result-rank-total{font-size:1.2rem;color:var(--muted);margin-left:10px}
 .result-message{color:var(--muted);font-size:1.05rem;margin-bottom:24px}
-.result-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-bottom:26px}
+.result-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}
 .result-stats>div{background:rgba(24,34,66,.85);border:1px solid var(--border);border-radius:12px;padding:14px 8px}
 .result-stats dt{color:var(--muted);font-size:.82rem;font-weight:700}
 .result-stats dd{font-size:1.45rem;font-weight:900;margin-top:4px}
@@ -342,3 +342,19 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 .cr-meta{color:var(--muted);font-weight:700;margin:8px 0}
 .cr-actions{margin-top:16px}
 .cr-strategy{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin:10px 0}
+
+/* 入力不要な句読点・記号 */
+.punct{color:#5b6480;opacity:.55}
+
+/* 試合終了画面: スコア横長エリア */
+.result-score-area{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:rgba(24,34,66,.85);border:1px solid var(--border);border-radius:12px;padding:16px 22px;margin-bottom:26px;text-align:left}
+.result-score-label{color:var(--muted);font-size:.85rem;font-weight:700}
+.result-score-value{font-size:2.6rem;font-weight:900;line-height:1.1;color:var(--accent);white-space:nowrap}
+.result-new-record{color:#ff5d8f;font-weight:900;font-size:1.15rem;letter-spacing:.08em;white-space:nowrap}
+.result-score-sub{font-size:1.15rem;font-weight:800;white-space:nowrap}
+.result-score-diff{color:var(--muted);font-size:1rem;margin-top:4px;white-space:nowrap}
+@media (max-width:640px){
+.result-stats{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+.result-score-area{justify-content:center;text-align:center}
+}
+.result-stats dd{white-space:nowrap;font-size:1.3rem}

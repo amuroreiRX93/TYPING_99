@@ -180,7 +180,7 @@ openModal(
 '<div id="o1-battle" class="hidden">' +
 '<div class="o1-hp-row"><span id="o1-my-name"></span><div class="o1-hp-bar"><div id="o1-my-hp" class="o1-hp-fill"></div></div><span id="o1-my-hp-num">150</span></div>' +
 '<div class="o1-hp-row"><span id="o1-op-name"></span><div class="o1-hp-bar"><div id="o1-op-hp" class="o1-hp-fill enemy"></div></div><span id="o1-op-hp-num">150</span></div>' +
-'<div class="o1-meta">残り <span id="o1-time">3:00</span> ／ コンボ <span id="o1-combo">0</span></div>' +
+'<div class="o1-meta">残り <span id="o1-time">3:00</span> ／ コンボ <span id="o1-combo">0</span> ／ スコア <span id="o1-score">0</span></div>' +
 '<div id="o1-prompt" class="o1-prompt"></div>' +
 '<div id="o1-kana" class="o1-kana"></div>' +
 '<div id="o1-romaji" class="o1-romaji"></div>' +
@@ -191,6 +191,7 @@ openModal(
 '<button id="btn-o1-cancel" class="btn" type="button">マッチングキャンセル</button>' +
 "</div>"
 );
+online1v1Score = makeScoreTracker(); online1v1ScoreSaved = false;
 online1v1 = new T99.Online1v1({ onUpdate: renderOnline1v1 });
 online1v1.onPrompt = startOnline1v1Prompt;
 $("btn-o1-cancel").addEventListener("click", cancelOnline1v1);
@@ -227,6 +228,7 @@ $("o1-my-name").textContent = me.name;
 $("o1-my-hp").style.width = Math.max(0, me.hp / 150 * 100) + "%";
 $("o1-my-hp-num").textContent = Math.ceil(me.hp);
 $("o1-combo").textContent = me.combo;
+$("o1-score").textContent = online1v1Score.score;
 }
 if (op) {
 $("o1-op-name").textContent = op.name;
@@ -249,7 +251,12 @@ var text = r.draw ? "引き分け" :
 (r.winnerSessionId === state.sessionId ? "勝利！" : "敗北");
 var el = $("o1-result");
 el.classList.remove("hidden");
-el.textContent = text;
+el.textContent = text + " ／ スコア " + online1v1Score.score + " 点";
+if (!online1v1ScoreSaved) {
+online1v1ScoreSaved = true;
+var rec = T99.Storage.recordBestScore("online1v1", online1v1Score.score);
+el.textContent += "（自己ベスト " + rec.best + " 点）";
+}
 }
 }
 function startOnline1v1Prompt(msg) {
@@ -261,7 +268,7 @@ online1v1Keys = 0;
 online1v1Misses = 0;
 online1v1StartedAt = Date.now();
 if ($("o1-prompt")) {
-$("o1-prompt").textContent = prompt.text;
+$("o1-prompt").innerHTML = promptHtml(prompt.text);
 $("o1-kana").textContent = prompt.kana;
 renderOnline1v1Romaji();
 }
@@ -284,9 +291,11 @@ return;
 if (e.key.length !== 1) return;
 online1v1Keys += 1;
 var ok = online1v1Session.input(e.key);
+if (ok) online1v1Score.correctKey();
 if (!ok) online1v1Misses += 1;
 renderOnline1v1Romaji();
 if (online1v1Session.done) {
+online1v1Score.promptComplete();
 var d = online1v1Session.display();
 online1v1.completePrompt(online1v1Prompt.promptId, online1v1Keys,
 online1v1Misses, Date.now() - online1v1StartedAt, d.guideLength);
@@ -376,7 +385,7 @@ openModal(
 '<div id="cr-settings" class="room-form hidden"></div>' +
 '<div id="cr-battle" class="hidden">' +
 '<div id="cr-players"></div>' +
-'<div class="o1-meta">残り <span id="cr-time">-</span> ／ 生存 <span id="cr-alive">-</span>人 ／ コンボ <span id="cr-combo">0</span></div>' +
+'<div class="o1-meta">残り <span id="cr-time">-</span> ／ 生存 <span id="cr-alive">-</span>人 ／ コンボ <span id="cr-combo">0</span> ／ スコア <span id="cr-score">0</span></div>' +
 '<div id="cr-prompt" class="o1-prompt"></div>' +
 '<div id="cr-kana" class="o1-kana"></div>' +
 '<div id="cr-romaji" class="o1-romaji"></div>' +
@@ -396,6 +405,7 @@ openModal(
 '<button id="btn-cr-leave" class="btn" type="button">退出</button>' +
 '</div></div>'
 );
+customRoomScore = makeScoreTracker(); customRoomScoreSaved = false;
 customRoom = new T99.CustomRoomClient({ onUpdate: renderCustomRoom, onPrompt: startCustomRoomPrompt });
 crHideRoomId = false;
 $("btn-cr-copy-id").addEventListener("click", function () { copyText(customRoom.roomId); });
@@ -524,6 +534,7 @@ renderCustomRoom(customRoom);
 var me = battle.players.find(function (p) { return p.sessionId === client.sessionId; });
 if (me) {
 $("cr-combo").textContent = me.combo;
+$("cr-score").textContent = customRoomScore.score;
 $("btn-cr-spectate").classList.toggle("hidden", !(me.hp <= 0 && st.phase === "playing"));
 }
 }
@@ -535,8 +546,14 @@ if (client.result && st.phase !== "playing") {
 var r = client.result;
 var el = $("cr-result");
 el.classList.remove("hidden");
-el.textContent = r.draw ? "引き分け" :
-(r.winnerSessionId === client.sessionId ? "優勝！" : "試合終了");
+el.textContent = (r.draw ? "引き分け" :
+(r.winnerSessionId === client.sessionId ? "優勝！" : "試合終了")) +
+" ／ スコア " + customRoomScore.score + " 点";
+if (!customRoomScoreSaved) {
+customRoomScoreSaved = true;
+var rec2 = T99.Storage.recordBestScore("custom", customRoomScore.score);
+el.textContent += "（自己ベスト " + rec2.best + " 点）";
+}
 }
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
 btn.classList.toggle("btn-main", btn.getAttribute("data-cr-strategy") === crStrategy);
@@ -590,7 +607,7 @@ crKeys = 0;
 crMisses = 0;
 crStartedAt = Date.now();
 if ($("cr-prompt")) {
-$("cr-prompt").textContent = prompt.text;
+$("cr-prompt").innerHTML = promptHtml(prompt.text);
 $("cr-kana").textContent = prompt.kana;
 renderCustomRoomRomaji();
 }
@@ -623,15 +640,50 @@ return;
 if (e.key.length !== 1) return;
 crKeys += 1;
 var ok = crSession.input(e.key);
+if (ok) customRoomScore.correctKey();
 if (!ok) crMisses += 1;
 renderCustomRoomRomaji();
 if (crSession.done) {
+customRoomScore.promptComplete();
 var d = crSession.display();
 customRoom.completePrompt(crPrompt.promptId, crKeys, crMisses,
 Date.now() - crStartedAt, d.guideLength, crStrategy, crTargetId);
 crSession = null;
 }
 }
+
+/* 入力不要な句読点・記号を薄いグレーで表示する（表示のみ、判定は変更しない） */
+function promptHtml(text) {
+return escapeHtml(text).replace(/[、。！？…・「」『』（）]/g, function (ch) {
+return '<span class="punct">' + ch + "</span>";
+});
+}
+
+/* ===== スコアシステム =====
+   正しい入力1打10点／問題完走100点／10コンボ達成50点／KO500点。
+   ミス・スキップは加点なし。コンボボーナスは同じ達成条件で重複加算しない。
+   スコアはHP・攻撃力に影響しない。 */
+function makeScoreTracker() {
+return {
+score: 0,
+awardedComboMilestones: {},
+correctKey: function () { this.score += 10; },
+promptComplete: function () { this.score += 100; },
+comboReached: function (combo) {
+var milestone = Math.floor(combo / 10) * 10;
+if (milestone >= 10 && !this.awardedComboMilestones[milestone]) {
+this.awardedComboMilestones[milestone] = true;
+this.score += 50;
+}
+},
+ko: function () { this.score += 500; }
+};
+}
+var scoreTracker = makeScoreTracker();
+var online1v1Score = makeScoreTracker();
+var online1v1ScoreSaved = false;
+var customRoomScoreSaved = false;
+var customRoomScore = makeScoreTracker();
 
 function formatDate(iso) {
 var d = new Date(iso);
@@ -789,7 +841,7 @@ saveName();
 stopLoop();
 countdownTimers.forEach(clearTimeout); countdownTimers = [];
 strategy = "random"; targetMode = "auto"; manualTargetId = null; selecting = false; candidateId = null;
-combo = 0; maxCombo = 0; correctKeys = 0; missKeys = 0; keyTimes = [];
+combo = 0; maxCombo = 0; correctKeys = 0; missKeys = 0; keyTimes = []; scoreTracker = makeScoreTracker();
 session = null; resultSaved = false; lastResult = null; promptDeck = makePromptDeck();
 
 engine = new T99.CpuMatch({
@@ -856,8 +908,10 @@ speed: speed,
 accuracy: accuracy,
 timeSec: Math.round(engine.elapsed),
 difficulty: settings.cpuLevel,
+score: scoreTracker.score,
 date: new Date().toISOString()
 };
+var prevBestScore = T99.Storage.loadBestScores().cpu || 0;
 var recorded = T99.Storage.recordResult(lastResult);
 if (T99.OnlineRanking.configured() && profile.onlinePlayerId) {
 T99.OnlineRanking.submitCpuResult(profile.onlinePlayerId, lastResult);
@@ -879,6 +933,14 @@ $("result-combo").textContent = lastResult.maxCombo;
 $("result-speed").textContent = lastResult.speed + " 打/分";
 $("result-accuracy").textContent = lastResult.accuracy + "%";
 $("result-time").textContent = formatTime(lastResult.timeSec);
+$("result-score").textContent = lastResult.score + " 点";
+var bestScore = Math.max(prevBestScore, lastResult.score);
+var scoreDiff = lastResult.score - prevBestScore;
+$("result-best-score").textContent = bestScore + " 点";
+$("result-new-record").classList.toggle("hidden", scoreDiff <= 0);
+$("result-score-diff").textContent =
+scoreDiff > 0 ? "自己ベスト更新！ +" + scoreDiff + " 点" :
+scoreDiff === 0 ? "自己ベストと同点" : "自己ベストまであと " + (-scoreDiff) + " 点";
 T99.Audio.setScene(win ? "win" : "lose");
 playSe(win ? "win" : "lose");
 setTimeout(function () { stopLoop(); showScreen("result");}, win? 900: 1200);
@@ -907,6 +969,7 @@ if (ev.targetId === 0) { playSe("hurt"); }
 var killer = ev.killerId!== null? engine.participants[ev.killerId]: null;
 var victim = engine.participants[ev.victimId];
 if (ev.killerId === 0) {
+scoreTracker.ko();
 log("💥 " + victim.name + " をKO！（" + victim.rank + "位）HP+5回復", "log-ko");
 playSe("ko");
 } else if (ev.victimId === 0) {
@@ -959,7 +1022,7 @@ var lenClass = guideLen > 55 ? " len-xlong"
 : guideLen > 30 ? " len-long"
 : guideLen > 14 ? " len-medium" : "";
 $("prompt-box").className = "prompt-box" + lenClass;
-$("prompt-text").textContent = session.prompt.text;
+$("prompt-text").innerHTML = promptHtml(session.prompt.text);
 $("prompt-kana").textContent = session.prompt.kana;
 var d = session.display();
 $("prompt-romaji").innerHTML =
@@ -988,7 +1051,9 @@ return Math.round(damage * 10) / 10;
 }
 
 function onCorrectPrompt() {
+scoreTracker.promptComplete();
 combo += 1;
+scoreTracker.comboReached(combo);
 maxCombo = Math.max(maxCombo, combo);
 var player = engine.player();
 player.combo = combo;
@@ -1078,6 +1143,7 @@ return; /* 語末「ん」の nn 入力の2打目 */
 }
 if (session.input(ch)) {
 correctKeys += 1;
+scoreTracker.correctKey();
 keyTimes.push(performance.now());
 playSe("key", { combo: combo });
 if (session.done) onCorrectPrompt();
@@ -1264,6 +1330,7 @@ $("player-hp-bar").style.width = pct + "%";
 document.querySelector(".bar-hp").classList.toggle("low", pct <= 28);
 $("player-hp-text").textContent = Math.ceil(player.hp) + " / " + player.maxHp;
 $("combo").textContent = combo;
+if ($("hud-score")) $("hud-score").textContent = scoreTracker.score;
 var skipBtn = $("btn-skip");
 if (skipBtn) skipBtn.disabled = !engine.running || engine.finished || player.hp <= 5;
 var minutes = Math.max(engine.elapsed, 1) / 60;
@@ -1476,7 +1543,7 @@ return {
 screen: screen, strategy: strategy, targetMode: targetMode, manualTargetId: manualTargetId,
 selecting: selecting, candidateId: candidateId,
 combo: combo, maxCombo: maxCombo,
-correctKeys: correctKeys, missKeys: missKeys, lastResult: lastResult
+correctKeys: correctKeys, missKeys: missKeys, lastResult: lastResult, score: scoreTracker.score
 };
 },
 getPromptDeck: function () { return promptDeck;},

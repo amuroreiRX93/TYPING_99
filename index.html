@@ -37,7 +37,7 @@
     <div class="howto">
       <h2>遊び方</h2>
       <ul>
-        <li>表示された日本語を<strong>ローマ字</strong>で入力すると、ターゲットを攻撃します（入力は英数モードで）。</li>
+        <li>表示された日本語を<strong>ローマ字</strong>で入力すると、ターゲットを攻撃します（入力は英数モードで）。句読点・記号は入力不要です（薄いグレーで表示されます）。</li>
         <li>速く正確に打つほど攻撃力アップ。ミスタイプでコンボがリセットされます。</li>
         <li>あなた＋CPU98人。全員のHPが0になると脱落し、最後の1人が優勝です。</li>
         <li>問題は全1,000問（短文200／中程度300／長文300／超長文200、オリジナル問題のみ）。1試合中は同じ問題が原則繰り返されません。時間がたつほど長文の割合とCPUの攻撃速度が上がります。</li>
@@ -62,6 +62,7 @@
     <div class="hud-item"><span class="hud-label">残り</span><span id="hud-alive" class="hud-value">99</span><span class="hud-unit">人</span></div>
     <div class="hud-item"><span class="hud-label">経過時間</span><span id="hud-time" class="hud-value">0:00</span></div>
     <div class="hud-item"><span class="hud-label">KO</span><span id="hud-ko" class="hud-value">0</span></div>
+    <div class="hud-item"><span class="hud-label">スコア</span><span id="hud-score" class="hud-value">0</span></div>
     <div class="hud-item"><span class="hud-label">現在順位</span><span id="hud-rank" class="hud-value">99</span><span class="hud-unit">位相当</span></div>
     <div class="hud-item hud-phase"><span id="hud-phase" class="phase-badge">序盤</span></div>
     <button id="btn-quit" class="btn btn-small" type="button">タイトルへ</button>
@@ -143,6 +144,17 @@
       <div><dt>正確率</dt><dd id="result-accuracy">0%</dd></div>
       <div><dt>生存時間</dt><dd id="result-time">0:00</dd></div>
     </dl>
+    <div class="result-score-area">
+      <div class="result-score-main">
+        <div class="result-score-label">スコア</div>
+        <div id="result-score" class="result-score-value">0 点</div>
+        <div id="result-new-record" class="result-new-record hidden">NEW RECORD!</div>
+      </div>
+      <div class="result-score-sub">
+        <div>自己ベスト <span id="result-best-score">0 点</span></div>
+        <div id="result-score-diff" class="result-score-diff"></div>
+      </div>
+    </div>
     <div class="result-buttons">
       <button id="btn-share-x" class="btn btn-x" type="button">Xで結果を共有</button>
       <button id="btn-retry" class="btn btn-main" type="button">もう一度対戦</button>
