@@ -442,3 +442,8 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 @media (max-width:1280px){.vs-layout{grid-template-columns:minmax(240px,300px) minmax(420px,1fr) minmax(240px,300px)}.o1-prompt{font-size:36px}.o1-romaji{font-size:26px}}
 @media (max-width:900px){.vs-layout{grid-template-columns:1fr}}
 .build-version{color:#5b6b8c;font-size:12px;margin:2px 0 8px}
+.cr-players{display:grid;gap:8px}
+.cr-players.density-2{grid-template-columns:1fr}
+.cr-players.density-10{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.cr-players.density-50{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));font-size:12px}
+.cr-players.density-99{grid-template-columns:repeat(auto-fill,minmax(90px,1fr));font-size:11px}

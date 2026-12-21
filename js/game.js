@@ -669,6 +669,7 @@ if (battle.remainingSec !== null) {
 var m = Math.floor(battle.remainingSec / 60), sec = battle.remainingSec % 60;
 $("cr-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
 }
+$("cr-players").className = "cr-players density-" + (battle.players.length<=2?"2":battle.players.length<=10?"10":battle.players.length<=50?"50":"99");
 $("cr-players").innerHTML = battle.players.map(function (p) {
 var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
 var classes = "cr-player-card" + (p.sessionId === client.sessionId ? " me" : "") +
@@ -736,7 +737,7 @@ el.innerHTML = '<div class="result-wrap">' +
 '<button id="btn-cr-exit-title" class="btn" type="button">退出してタイトルへ</button>' +
 '</div></div>';
 var bx=$("btn-cr-share-x"); if(bx) bx.addEventListener("click",function(){global.open("https://x.com/intent/post?text="+encodeURIComponent("TYPING 99 カスタムルームで"+(r.rank!=null?r.rank+"位":"試合終了")+"！ スコア"+customRoomScore.score+"点"),"_blank","noopener");});
-var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){$("btn-cr-leave").classList.remove("hidden");client.result=null;customRoomScoreSaved=false;customRoomScore=makeScoreTracker();crSession=null;T99.Audio.setScene("title");var el2=$("cr-result");el2.classList.add("hidden");el2.innerHTML="";$("cr-battle").classList.add("hidden");renderCustomRoom(client);});
+var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){$("btn-cr-leave").classList.remove("hidden");client.result=null;customRoomScoreSaved=false;customRoomScore=makeScoreTracker();crSession=null;crPendingPrompt=null;["cr-prompt","cr-kana","cr-romaji","cr-attack"].forEach(function(id){var e=$(id);if(e)e.innerHTML="";});T99.Audio.setScene("title");var el2=$("cr-result");el2.classList.add("hidden");el2.innerHTML="";$("cr-battle").classList.add("hidden");renderCustomRoom(client);});
 var be=$("btn-cr-exit-title"); if(be) be.addEventListener("click",leaveCustomRoom);
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
@@ -1720,6 +1721,11 @@ document.querySelectorAll(".chip").forEach(function (chip) {
 chip.addEventListener("click", function () { setStrategy(chip.dataset.strategy); chip.blur(); });
 });
 showScreen("title");
+var roomParam = new URLSearchParams(location.search).get("room");
+if (roomParam) {
+if (/^[A-Za-z0-9]{6}$/.test(roomParam)) showRoomJoin(roomParam.toUpperCase());
+else { showRoomJoin(""); var _e=$("cr-join-status"); if(_e) _e.textContent="招待リンクのルームIDが無効です"; }
+}
 }
 
 /* 動作確認用フック（コンソールから状態を参照できる） */
