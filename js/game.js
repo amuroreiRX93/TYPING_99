@@ -188,6 +188,9 @@ var online1v1Prompt = null;
 var online1v1Keys = 0;
 var online1v1Misses = 0;
 var online1v1StartedAt = 0;
+var online1v1TotalKeys = 0;
+var online1v1TotalMisses = 0;
+var online1v1MatchStartAt = 0;
 var o1LastAttackSeen = null; /* 攻撃SEを1回だけ鳴らすための既読管理 */
 function showOnline1v1() {
 showOnlineScreen(
