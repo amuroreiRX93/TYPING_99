@@ -711,21 +711,32 @@ if (client.result && st.phase !== "playing") {
 var r = client.result;
 var el = $("cr-result");
 el.classList.remove("hidden");
-var rankText = (r.rank != null ? r.rank + "位" : "記録なし");
-el.innerHTML = "<div class=\"o1-result-title\">" + (r.draw ? "引き分け" :
-(r.winnerSessionId === client.sessionId ? "優勝！" : "敗北")) + "</div>" +
-"<div>最終順位：" + rankText + "</div>" +
-"<div>最終スコア：" + customRoomScore.score + " 点</div>" +
-"<div>KO数：" + (r.koCount != null ? r.koCount : "記録なし") + "</div>" +
-"<div>最大コンボ：" + (r.maxCombo != null ? r.maxCombo : "記録なし") + "</div>" +
-"<div>タイピング速度：" + (r.speed != null ? r.speed + " 打/分" : "記録なし") + "</div>" +
-"<div>正確率：" + (r.accuracy != null ? r.accuracy + "%" : "記録なし") + "</div>";
+el.innerHTML = '<div class="result-wrap">' +
+'<div class="result-title">' + (r.draw ? "引き分け" : (r.winnerSessionId === client.sessionId ? "優勝！" : "敗北")) + '</div>' +
+'<div class="result-rank"><span>' + (r.rank != null ? r.rank : "-") + '</span><span class="result-rank-unit">位</span><span class="result-rank-total">/ ' + st.playerCount + '人</span></div>' +
+'<dl class="result-stats">' +
+'<div><dt>KO数</dt><dd>' + (r.koCount != null ? r.koCount : "記録なし") + '</dd></div>' +
+'<div><dt>最大コンボ</dt><dd>' + (r.maxCombo != null ? r.maxCombo : "記録なし") + '</dd></div>' +
+'<div><dt>タイピング速度</dt><dd>' + (r.speed != null ? r.speed + " 打/分" : "記録なし") + '</dd></div>' +
+'<div><dt>正確率</dt><dd>' + (r.accuracy != null ? r.accuracy + "%" : "記録なし") + '</dd></div>' +
+'<div><dt>生存時間</dt><dd>' + (r.survivalSec != null ? Math.floor(r.survivalSec/60) + ":" + ("0"+(r.survivalSec%60)).slice(-2) : "記録なし") + '</dd></div>' +
+'</dl>' +
+'<div class="result-score-area"><div class="result-score-main"><div class="result-score-label">スコア</div>' +
+'<div class="result-score-value">' + customRoomScore.score + ' 点</div></div></div>' +
+'<div class="result-buttons">' +
+'<button id="btn-cr-share-x" class="btn" type="button">Xで結果を共有</button>' +
+'<button id="btn-cr-back-room" class="btn btn-main" type="button">ルームに戻る</button>' +
+'<button id="btn-cr-exit-title" class="btn" type="button">退出してタイトルへ</button>' +
+'</div></div>';
+var bx=$("btn-cr-share-x"); if(bx) bx.addEventListener("click",function(){global.open("https://x.com/intent/post?text="+encodeURIComponent("TYPING 99 カスタムルームで"+(r.rank!=null?r.rank+"位":"試合終了")+"！ スコア"+customRoomScore.score+"点"),"_blank","noopener");});
+var bb=$("btn-cr-back-room"); if(bb) bb.addEventListener("click",function(){client.result=null;customRoomScoreSaved=false;renderCustomRoom(client);});
+var be=$("btn-cr-exit-title"); if(be) be.addEventListener("click",leaveCustomRoom);
 T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
 customRoomScoreSaved = true;
 if (!r.draw) playSe(r.winnerSessionId === client.sessionId ? "win" : "lose");
 var rec2 = T99.Storage.recordBestScore("custom", customRoomScore.score);
-el.innerHTML += "<div>自己ベスト " + rec2.best + " 点</div>";
+el.querySelector(".result-score-area").innerHTML += '<div class="result-score-sub">カスタム自己ベスト ' + rec2.best + " 点</div>";
 }
 }
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
