@@ -563,7 +563,16 @@ return "最大" + s.maxPlayers + "人 ／ 初期HP" + s.initialHp +
 }
 function renderCustomRoom(client) {
 if (!$("cr-status")) return;
-if (client.kicked) { $("cr-status").textContent = "ホストにキックされました"; return; }
+if (client.kicked) {
+$("cr-status").textContent = "ホストにキックされました。タイトルへ戻ります…";
+if (!renderCustomRoom._kickTimer) {
+renderCustomRoom._kickTimer = setTimeout(function () {
+renderCustomRoom._kickTimer = null;
+leaveCustomRoom();
+}, 2000);
+}
+return;
+}
 if (client.error) { $("cr-status").textContent = client.error; }
 var st = client.state;
 var inBattle = st && (st.phase === "playing" || st.phase === "countdown");
@@ -632,9 +641,13 @@ settingsEl.classList.add("hidden");
 /* 対戦表示 */
 var battle = st.battle;
 var crInBattle = st.phase === "playing" || st.phase === "countdown";
-$("cr-room-id-row").classList.toggle("hidden", crInBattle);
-$("cr-members").classList.toggle("hidden", crInBattle);
-$("cr-meta").classList.toggle("hidden", crInBattle);
+var crFinished = st.phase === "finished" || !!client.result;
+$("cr-room-id-row").classList.toggle("hidden", crInBattle || crFinished);
+$("cr-members").classList.toggle("hidden", crInBattle || crFinished);
+$("cr-meta").classList.toggle("hidden", crInBattle || crFinished);
+if (crFinished) {
+document.querySelectorAll("#cr-battle .vs-prompt-box, #cr-strategy, #btn-cr-skip").forEach(function (el) { el.classList.add("hidden"); });
+}
 if (battle && (st.phase === "playing" || st.phase === "countdown" || st.phase === "finished")) {
 $("cr-battle").classList.remove("hidden");
 var alive = battle.players.filter(function (p) { return p.hp > 0; }).length;
