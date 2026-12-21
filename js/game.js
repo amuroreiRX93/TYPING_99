@@ -61,6 +61,13 @@ if (engine.aliveCount <= 2) return "final2";
 if (engine.aliveCount <= 10) return "final10";
 return ["early", "mid", "late", "late"][engine.phase] || "early";
 }
+/* オンライン対戦BGM（既存シーン流用、クロスフェードはAudio側） */
+function onlineBattleScene(aliveCount, remainingSec) {
+if (remainingSec !== null && remainingSec <= 30) return "final2";
+if (aliveCount <= 2) return "final2";
+if (aliveCount <= 10) return "final10";
+return "mid";
+}
 function updateBattleBgm() {
 if (screen === "game" && engine && !engine.finished) T99.Audio.setScene(battleScene());
 }
@@ -232,6 +239,12 @@ playing: "対戦中",
 finished: "試合終了"
 }[state.state] || state.state;
 $("o1-status").textContent = statusText;
+if (state.state === "playing") {
+unlockAudio();
+T99.Audio.setScene(onlineBattleScene(2, state.remainingSec));
+} else if (state.state === "waiting" || state.state === "countdown" || state.state === "connecting") {
+T99.Audio.setScene("title");
+}
 $("btn-o1-cancel").textContent = state.state === "playing" ? "対戦から退出" :
 state.state === "finished" ? "タイトルへ" : "マッチングキャンセル";
 $("o1-count").textContent = state.count;
@@ -293,6 +306,7 @@ var text = r.draw ? "引き分け" :
 var el = $("o1-result");
 el.classList.remove("hidden");
 el.textContent = text + " ／ スコア " + online1v1Score.score + " 点";
+T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === state.sessionId ? "win" : "lose");
 if (!online1v1ScoreSaved) {
 online1v1ScoreSaved = true;
 var rec = T99.Storage.recordBestScore("online1v1", online1v1Score.score);
@@ -314,11 +328,18 @@ $("o1-kana").textContent = prompt.kana;
 renderOnline1v1Romaji();
 }
 }
+function flashOnlineMiss(id) {
+var el = $(id);
+if (!el) return;
+el.classList.remove("romaji-miss");
+void el.offsetWidth;
+el.classList.add("romaji-miss");
+setTimeout(function () { el.classList.remove("romaji-miss"); }, 220);
+}
 function renderOnline1v1Romaji() {
 if (!online1v1Session || !$("o1-romaji")) return;
 var d = online1v1Session.display();
 $("o1-romaji").innerHTML =
-'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
 }
@@ -333,6 +354,7 @@ if (e.key.length !== 1) return;
 online1v1Keys += 1;
 var ok = online1v1Session.input(e.key);
 if (ok) online1v1Score.correctKey();
+else flashOnlineMiss("o1-romaji");
 if (!ok) online1v1Misses += 1;
 renderOnline1v1Romaji();
 if (online1v1Session.done) {
@@ -347,6 +369,7 @@ function cancelOnline1v1() {
 document.removeEventListener("keydown", online1v1Keydown);
 if (online1v1) { online1v1.cancel(); online1v1 = null; }
 online1v1Session = null;
+T99.Audio.setScene("title");
 backToTitleFromOnline();
 }
 
@@ -487,6 +510,7 @@ function leaveCustomRoom() {
 document.removeEventListener("keydown", customRoomKeydown);
 if (customRoom) { customRoom.leave(); customRoom = null; }
 crSession = null;
+T99.Audio.setScene("title");
 backToTitleFromOnline();
 }
 function crSettingsText(s) {
@@ -515,6 +539,13 @@ waiting: "待機中", countdown: "開始まで " + client.countdown + " 秒",
 playing: "対戦中", finished: "試合終了"
 }[st.phase] || st.phase;
 if (!client.error) $("cr-status").textContent = statusText + (st.locked ? "（参加受付停止中）" : "");
+if (st.phase === "playing") {
+unlockAudio();
+var aliveNow = st.battle ? st.battle.players.filter(function (p) { return p.hp > 0; }).length : st.playerCount;
+T99.Audio.setScene(onlineBattleScene(aliveNow, st.battle ? st.battle.remainingSec : null));
+} else if (st.phase === "waiting" || st.phase === "countdown") {
+T99.Audio.setScene("title");
+}
 $("btn-cr-leave").textContent = st.phase === "playing" ? "対戦から退出" :
 st.phase === "finished" ? "タイトルへ" : "退出";
 $("cr-meta").innerHTML =
@@ -612,6 +643,7 @@ el.classList.remove("hidden");
 el.textContent = (r.draw ? "引き分け" :
 (r.winnerSessionId === client.sessionId ? "優勝！" : "試合終了")) +
 " ／ スコア " + customRoomScore.score + " 点";
+T99.Audio.setScene(r.draw ? "title" : r.winnerSessionId === client.sessionId ? "win" : "lose");
 if (!customRoomScoreSaved) {
 customRoomScoreSaved = true;
 var rec2 = T99.Storage.recordBestScore("custom", customRoomScore.score);
@@ -679,7 +711,6 @@ function renderCustomRoomRomaji() {
 if (!crSession || !$("cr-romaji")) return;
 var d = crSession.display();
 $("cr-romaji").innerHTML =
-'<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
 }
@@ -704,6 +735,7 @@ if (e.key.length !== 1) return;
 crKeys += 1;
 var ok = crSession.input(e.key);
 if (ok) customRoomScore.correctKey();
+else flashOnlineMiss("cr-romaji");
 if (!ok) crMisses += 1;
 renderCustomRoomRomaji();
 if (crSession.done) {
