@@ -627,6 +627,8 @@ if (crPendingPrompt && !crSession) { var _pp=crPendingPrompt; crPendingPrompt=nu
 var aliveNow = st.battle ? st.battle.players.filter(function (p) { return p.hp > 0; }).length : st.playerCount;
 T99.Audio.setScene(onlineBattleScene(aliveNow, st.battle ? st.battle.remainingSec : null));
 } else if (st.phase === "waiting" || st.phase === "countdown") {
+if (st.phase === "countdown" && client.countdown != null && window._crCd !== client.countdown) { window._crCd = client.countdown; if (client.countdown >= 1 && client.countdown <= 5) playSe("count"); }
+if (st.phase === "waiting") window._crCd = null;
 T99.Audio.setScene("title");
 }
 $("btn-cr-leave").textContent = st.phase === "playing" ? "対戦から退出" :
@@ -901,8 +903,7 @@ $("cr-romaji").innerHTML =
 '<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
-var _bar = $("cr-progress-bar");
-if (_bar) _bar.style.width = (d.guideLength > 0 ? Math.min(100, d.typed.length / d.guideLength * 100) : 0) + "%";
+/* 青ゲージは入力タイマー専用。入力進捗で幅を変えない */
 }
 function customRoomKeydown(e) {
 if (!customRoom || !customRoom.state || customRoom.state.phase !== "playing") return;
