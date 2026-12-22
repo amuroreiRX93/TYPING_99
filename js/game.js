@@ -114,15 +114,8 @@ showScreen("online");
 window.scrollTo(0, 0);
 }
 function backToTitleFromOnline() {
+try{var u=new URL(location.href);u.searchParams.delete("room");history.replaceState(null,"",u.toString());}catch(e){}
 showScreen("title");
-/* 招待リンク ?room=ABC123 から参加画面を開く（タイトル表示の後） */
-(function () {
-var roomParam = new URLSearchParams(location.search).get("room");
-if (roomParam) {
-if (/^[A-Za-z0-9]{6}$/.test(roomParam)) showRoomJoin(roomParam.toUpperCase());
-else { showRoomJoin(""); var e=$("cr-join-error"); if(e) e.textContent="招待リンクのルームIDが無効です"; }
-}
-})();
 }
 function openModal(html, wide) {
 $("modal-content").innerHTML = html;
@@ -880,6 +873,16 @@ crSession = new T99.TypingSession(prompt);
 crKeys = 0;
 crMisses = 0;
 crStartedAt = Date.now();
+var _len = crSession.guideLength ? crSession.guideLength() : 10;
+var _limit = Math.min(26, Math.max(3.5, _len * 0.62)) * 1000;
+if (window._crTimer) clearInterval(window._crTimer);
+window._crTimer = setInterval(function(){
+  var bar=$("cr-progress-bar"); if(!bar||!crSession){clearInterval(window._crTimer);return;}
+  var remain=_limit-(Date.now()-crStartedAt);
+  bar.style.width=Math.max(0,remain/_limit*100)+"%";
+  bar.parentElement.classList.toggle("danger",remain<_limit*0.3);
+  if(remain<=0){clearInterval(window._crTimer); if(customRoom) customRoom.skip();}
+},50);
 if ($("cr-prompt")) {
 $("cr-prompt").innerHTML = promptHtml(prompt.text);
 $("cr-kana").textContent = prompt.kana;
