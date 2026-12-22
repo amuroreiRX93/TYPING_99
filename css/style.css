@@ -454,3 +454,23 @@ kbd{background:#0d1430;border:1px solid var(--border);border-bottom-width:3px;bo
 #cr-battle .side-panel{min-width:220px}
 #cr-battle .cr-player-card{white-space:nowrap;word-break:keep-all;overflow:hidden}
 #cr-battle .cr-player-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* カスタム対戦: CPU99人戦と同じ全画面構成（build 20261222n）
+   待機室UIは対戦中に隠し、HUD→左右カード→中央→下部情報を画面全体に置く */
+#screen-online.active:has(#cr-battle:not(.hidden)){height:100vh;height:100dvh;min-height:0;overflow:hidden;justify-content:flex-start}
+.online-screen-wrap:has(#cr-battle:not(.hidden)){width:100%;max-width:none;height:100%;margin:0;padding:0}
+.online-screen-wrap .online-lobby:has(#cr-battle:not(.hidden)){max-width:none;width:100%;height:100%;display:flex;flex-direction:column}
+#cr-battle:not(.hidden){flex:1;display:flex;flex-direction:column;min-height:0;width:100%}
+#cr-battle .battle-layout{flex:1;width:100%;min-height:0}
+/* カードは左上から5列×10行の枠へ順に置く。少人数でも行を固定し、
+   カードが縦に引き伸ばされない（空き枠に空カードは作らない） */
+#cr-battle .side-panel{grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(10,1fr);grid-auto-rows:1fr;align-content:start;min-width:0}
+#cr-battle .center-panel{min-height:0}
+#cr-battle .cr-spectate-banner{text-align:center;font-weight:900;color:var(--cyan)}
+@media (max-height:760px){
+  #cr-battle .battle-log{height:44px}
+  #cr-battle .center-panel{gap:8px;padding:12px 16px}
+}
+/* カスタム対戦ローマ字: 入力済みグレー／次文字黄色＋下線／未入力白 */
+#cr-romaji .typed{color:#5b6b8c}
+#cr-romaji .current{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
+#cr-romaji .rest{color:#fff}

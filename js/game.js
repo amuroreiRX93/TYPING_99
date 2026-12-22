@@ -500,29 +500,50 @@ showOnlineScreen(
 '<header class="hud-top">' +
 '<div class="hud-item"><span class="hud-label">残り</span><span id="cr-alive" class="hud-value">-</span><span class="hud-unit">人</span></div>' +
 '<div class="hud-item"><span class="hud-label">残り時間</span><span id="cr-time" class="hud-value">-</span></div>' +
+'<div class="hud-item"><span class="hud-label">KO</span><span id="cr-ko" class="hud-value">0</span></div>' +
 '<div class="hud-item"><span class="hud-label">スコア</span><span id="cr-score" class="hud-value">0</span></div>' +
+'<div class="hud-item hud-phase"><span id="cr-phase" class="phase-badge">カスタムルーム</span></div>' +
+'<button id="btn-cr-leave-battle" class="btn btn-small" type="button">退出</button>' +
 '</header>' +
 '<main class="battle-layout">' +
-'<aside id="cr-panel-left" class="side-panel"></aside>' +
+'<aside id="cr-panel-left" class="side-panel" aria-label="対戦相手（左）"></aside>' +
 '<div class="center-panel">' +
+'<div id="cr-countdown" class="countdown hidden"></div>' +
 '<div id="cr-spectate-banner" class="cr-spectate-banner hidden">観戦モード（攻撃できません）</div>' +
-'<div class="prompt-box"><div id="cr-prompt" class="prompt-text"></div>' +
+'<div class="target-card">' +
+'<div class="target-head"><span class="target-label">ターゲット</span>' +
+'<span id="cr-target-name" class="target-name">---</span>' +
+'<span id="cr-target-hp-text" class="target-hp-text"></span></div>' +
+'<div class="bar bar-target"><div id="cr-target-hp-bar" class="bar-fill" style="width:0%"></div></div>' +
+'</div>' +
+'<div class="prompt-box" id="cr-prompt-box"><div id="cr-prompt" class="prompt-text"></div>' +
 '<div id="cr-kana" class="prompt-kana"></div>' +
-'<div id="cr-romaji" class="prompt-romaji"></div></div>' +
-'<div class="player-status"><div class="status-row"><span class="combo-wrap"><span id="cr-combo" class="combo">0</span> COMBO</span></div></div>' +
-'<div id="cr-attack" class="battle-log"></div>' +
-'<div class="cr-strategy strategy-bar" id="cr-strategy">' +
-'<button class="btn btn-small" data-cr-strategy="random" type="button">← ランダム</button>' +
-'<button class="btn btn-small" data-cr-strategy="counter" type="button">↑ カウンター</button>' +
-'<button class="btn btn-small" data-cr-strategy="finisher" type="button">↓ とどめ狙い</button>' +
-'<button class="btn btn-small" data-cr-strategy="strong" type="button">→ 強者狙い</button>' +
-'<button id="btn-cr-skip" class="btn btn-small" type="button">スキップ</button>' +
-'<button id="btn-cr-spectate" class="btn btn-small hidden" type="button">観戦する</button>' +
-'</div></div>' +
-'<aside id="cr-panel-right" class="side-panel"></aside>' +
-'</main></div>' +
+'<div id="cr-romaji" class="prompt-romaji"></div>' +
+'<div class="bar bar-time"><div id="cr-progress-bar" class="bar-fill" style="width:0%"></div></div>' +
+'<button id="btn-cr-skip" class="skip-button" type="button" title="HPを消費して次の問題へ（Spaceキーでも可）">スキップ ⏭ <small>Space</small></button>' +
+'</div>' +
+'<div class="strategy-bar" id="cr-strategy">' +
+'<div class="strategy-buttons" role="group" aria-label="戦略切り替え">' +
+'<button class="chip" data-cr-strategy="random" type="button">← ランダム</button>' +
+'<button class="chip" data-cr-strategy="counter" type="button">↑ カウンター</button>' +
+'<button class="chip" data-cr-strategy="finisher" type="button">↓ とどめ狙い</button>' +
+'<button class="chip" data-cr-strategy="strong" type="button">→ 強者狙い</button>' +
+'</div><div id="cr-strategy-mode" class="strategy-mode"></div></div>' +
+'<div class="player-status">' +
+'<div class="status-row"><span id="cr-my-name" class="player-name-display">YOU</span>' +
+'<span class="combo-wrap"><span id="cr-combo" class="combo">0</span> COMBO</span>' +
+'<button id="btn-cr-spectate" class="btn btn-small hidden" type="button">観戦する</button></div>' +
+'<div class="bar bar-hp" id="cr-my-hp-wrap"><div id="cr-my-hp-bar" class="bar-fill" style="width:100%"></div></div>' +
+'<div class="status-row small"><span>HP <span id="cr-my-hp-text">- / -</span></span></div>' +
+'</div>' +
+'<div id="cr-attack" class="battle-log" aria-live="polite"></div>' +
+'</div>' +
+'<aside id="cr-panel-right" class="side-panel" aria-label="対戦相手（右）"></aside>' +
+'</main>' +
+'<footer class="hud-bottom"><div id="cr-target-info" class="target-info"></div></footer>' +
+'</div>' +
 '<div id="cr-result" class="o1-result hidden"></div>' +
-'<div class="cr-actions">' +
+'<div class="cr-actions" id="cr-actions">' +
 '<button id="btn-cr-start" class="btn btn-main hidden" type="button">対戦開始</button> ' +
 '<button id="btn-cr-lock" class="btn hidden" type="button">参加受付停止</button> ' +
 '<button id="btn-cr-leave" class="btn" type="button">退出</button>' +
@@ -546,12 +567,14 @@ var locked = customRoom.state && customRoom.state.locked;
 customRoom.setLocked(!locked);
 });
 $("btn-cr-leave").addEventListener("click", leaveCustomRoom);
-$("btn-cr-skip").addEventListener("click", function () { playSe("strategy"); customRoom.skip(); });
+$("btn-cr-leave-battle").addEventListener("click", leaveCustomRoom);
+$("btn-cr-skip").addEventListener("click", function () { this.blur(); playSe("strategy"); customRoom.skip(); });
 $("btn-cr-spectate").addEventListener("click", function () { customRoom.spectate(); });
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
 btn.addEventListener("click", function () {
 crStrategy = btn.getAttribute("data-cr-strategy");
 crTargetId = null;
+btn.blur();
 renderCustomRoom(customRoom);
 });
 });
@@ -664,13 +687,17 @@ if (st.phase === "waiting" && !client.result) { var _r=$("cr-result"); if(_r){_r
 $("cr-room-id-row").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-members").classList.toggle("hidden", crInBattle || crFinished);
 $("cr-meta").classList.toggle("hidden", crInBattle || crFinished);
+/* 対戦中はCPU戦と同じくバトル画面だけを表示する（待機室UIを混在させない） */
+$("cr-title").classList.toggle("hidden", crInBattle);
+$("cr-status").classList.toggle("hidden", crInBattle);
+if ($("cr-actions")) $("cr-actions").classList.toggle("hidden", crInBattle);
 if (crFinished) {
 $("cr-battle").classList.add("hidden");
 $("btn-cr-start").classList.add("hidden");
 $("btn-cr-lock").classList.add("hidden");
 $("cr-settings").classList.add("hidden");
 }
-if (battle && (st.phase === "playing" || st.phase === "countdown" || st.phase === "finished")) {
+if (battle && (st.phase === "playing" || st.phase === "countdown")) {
 $("cr-battle").classList.remove("hidden");
 var alive = battle.players.filter(function (p) { return p.hp > 0; }).length;
 $("cr-alive").textContent = alive;
@@ -678,24 +705,34 @@ if (battle.remainingSec !== null) {
 var m = Math.floor(battle.remainingSec / 60), sec = battle.remainingSec % 60;
 $("cr-time").textContent = m + ":" + (sec < 10 ? "0" : "") + sec;
 }
-var _cards = battle.players.filter(function(p){return p.sessionId!==client.sessionId;}).map(function (p) {
-var pct = Math.max(0, p.hp / st.settings.initialHp * 100);
-var classes = "cr-player-card" + (p.sessionId === client.sessionId ? " me" : "") +
-(crTargetId === p.sessionId ? " target" : "") + (p.hp <= 0 ? " dead" : "");
-return '<div class="cpu-card' + (crTargetId===p.sessionId?' targeted':'') + (p.hp<=0?' dead':'') + '" data-cr-target="' + p.sessionId + '">' +
+/* 表示上のターゲット: 手動選択が有効ならそれ、生存相手が1人ならその相手。
+   3人以上の自動戦略はサーバーが攻撃時に決めるため、ここでは断定しない。 */
+var _opponents = battle.players.filter(function(p){return p.sessionId!==client.sessionId;});
+var _aliveOpponents = _opponents.filter(function(p){return p.hp>0;});
+var _manualTarget = (crStrategy === "manual" && crTargetId)
+? _aliveOpponents.find(function(p){return p.sessionId===crTargetId;}) : null;
+if (crStrategy === "manual" && !_manualTarget) { crStrategy = "random"; crTargetId = null; }
+var _displayTarget = _manualTarget || (_aliveOpponents.length === 1 ? _aliveOpponents[0] : null);
+var _cards = _opponents.map(function (p) {
+var pct = Math.max(0, Math.min(100, p.hp / st.settings.initialHp * 100));
+var hpClass = p.hp <= 0 ? "" : pct <= 28 ? " hp-low" : pct <= 55 ? " hp-mid" : "";
+return '<div class="cpu-card' + hpClass + (_displayTarget && _displayTarget.sessionId===p.sessionId?' targeted':'') + (p.hp<=0?' dead':'') + '" data-cr-target="' + p.sessionId + '" title="' + escapeHtml(p.name) + '">' +
 '<div class="cpu-name">' + escapeHtml(p.name) + '</div>' +
 '<div class="cpu-hp"><div class="cpu-hp-fill" style="width:' + pct + '%"></div></div>' +
-'<div class="cpu-meta"><span>KO ' + (p.ko||0) + '</span><span>' + Math.ceil(p.hp) + '</span></div></div>';
+'<div class="cpu-meta"><span>' + (p.hp<=0 ? "脱落" : "KO " + (p.ko||0)) + '</span><span>' + (p.hp<=0 ? "脱落" : Math.ceil(p.hp)) + '</span></div></div>';
 });
-var _half = Math.ceil(_cards.length/2);
-var _cols = _cards.length<=2?1:_cards.length<=10?2:5;
+var _half = Math.min(49,_cards.length);
+var _cols = 5;
 $("cr-panel-left").style.gridTemplateColumns="repeat("+_cols+",1fr)";
 $("cr-panel-right").style.gridTemplateColumns="repeat("+_cols+",1fr)";
 $("cr-panel-left").innerHTML = _cards.slice(0,_half).join("");
 $("cr-panel-right").innerHTML = _cards.slice(_half).join("");
 document.querySelectorAll("[data-cr-target]").forEach(function (btn) {
 btn.addEventListener("click", function () {
-crTargetId = btn.getAttribute("data-cr-target");
+var _id = btn.getAttribute("data-cr-target");
+var _p = battle.players.find(function(p){return p.sessionId===_id;});
+if (!_p || _p.hp <= 0) return;
+crTargetId = _id;
 crStrategy = "manual";
 renderCustomRoom(customRoom);
 });
@@ -704,9 +741,42 @@ var me = battle.players.find(function (p) { return p.sessionId === client.sessio
 var myMember = st.members.find(function (m) { return m.sessionId === client.sessionId; });
 $("cr-spectate-banner").classList.toggle("hidden",
 !(myMember && myMember.spectator));
+/* カウントダウン中は問題を見せず、中央に数字だけを出す */
+var _cd = $("cr-countdown");
+if (_cd) {
+_cd.classList.toggle("hidden", st.phase !== "countdown");
+_cd.textContent = st.phase === "countdown" ? String(client.countdown || "") : "";
+}
+var _strategyNames = { random:"ランダム", counter:"カウンター", finisher:"とどめ狙い", strong:"強者狙い", manual:"手動ターゲット" };
+if ($("cr-strategy-mode")) $("cr-strategy-mode").textContent =
+crStrategy === "manual" && _displayTarget ? "手動ターゲット中（Esc／戦略ボタンで自動戦略へ）"
+: "自動：" + (_strategyNames[crStrategy] || crStrategy);
+if ($("cr-target-name")) {
+if (_displayTarget) {
+$("cr-target-name").textContent = _displayTarget.name;
+$("cr-target-hp-text").textContent = "HP " + Math.ceil(_displayTarget.hp) + " / " + st.settings.initialHp;
+$("cr-target-hp-bar").style.width = Math.max(0, Math.min(100, _displayTarget.hp / st.settings.initialHp * 100)) + "%";
+$("cr-target-info").innerHTML = "ターゲット情報：<b>" + escapeHtml(_displayTarget.name) + "</b>" +
+"　KO <b>" + (_displayTarget.ko||0) + "</b>　戦略 <b>" + escapeHtml(_strategyNames[crStrategy] || crStrategy) + "</b>";
+} else {
+$("cr-target-name").textContent = "自動選択（" + (_strategyNames[crStrategy] || crStrategy) + "）";
+$("cr-target-hp-text").textContent = "";
+$("cr-target-hp-bar").style.width = "0%";
+$("cr-target-info").innerHTML = "ターゲットは攻撃時に戦略「<b>" + escapeHtml(_strategyNames[crStrategy] || crStrategy) + "</b>」で決まります（カードクリックで手動選択）";
+}
+}
 if (me) {
 $("cr-combo").textContent = me.combo;
 $("cr-score").textContent = customRoomScore.score;
+if ($("cr-ko")) $("cr-ko").textContent = me.ko || 0;
+if ($("cr-my-name")) $("cr-my-name").textContent = me.name;
+var _myPct = Math.max(0, Math.min(100, me.hp / st.settings.initialHp * 100));
+if ($("cr-my-hp-bar")) $("cr-my-hp-bar").style.width = _myPct + "%";
+if ($("cr-my-hp-wrap")) $("cr-my-hp-wrap").classList.toggle("low", _myPct <= 28);
+if ($("cr-my-hp-text")) $("cr-my-hp-text").textContent = Math.ceil(me.hp) + " / " + st.settings.initialHp;
+var _skipBtn = $("btn-cr-skip");
+if (_skipBtn) _skipBtn.disabled = st.phase !== "playing" || !st.settings.allowSkip ||
+me.hp <= st.settings.skipCostHp || !!(myMember && myMember.spectator);
 $("btn-cr-spectate").classList.toggle("hidden", !(me.hp <= 0 && st.phase === "playing"));
 }
 }
@@ -759,7 +829,7 @@ el.querySelector(".result-score-area").innerHTML += '<div class="result-score-su
 }
 }
 document.querySelectorAll("[data-cr-strategy]").forEach(function (btn) {
-btn.classList.toggle("btn-main", btn.getAttribute("data-cr-strategy") === crStrategy);
+btn.classList.toggle("active", btn.getAttribute("data-cr-strategy") === crStrategy);
 });
 }
 function crSettingsFormHtml(s) {
@@ -813,6 +883,11 @@ crStartedAt = Date.now();
 if ($("cr-prompt")) {
 $("cr-prompt").innerHTML = promptHtml(prompt.text);
 $("cr-kana").textContent = prompt.kana;
+var _box = $("cr-prompt-box");
+if (_box) {
+var _gl = crSession.guideLength();
+_box.className = "prompt-box" + (_gl > 55 ? " len-xlong" : _gl > 30 ? " len-long" : _gl > 14 ? " len-medium" : "");
+}
 renderCustomRoomRomaji();
 }
 }
@@ -823,6 +898,8 @@ $("cr-romaji").innerHTML =
 '<span class="typed">' + escapeHtml(d.typed) + '</span>' +
 '<span class="current">' + escapeHtml(d.current) + '</span>' +
 '<span class="rest">' + escapeHtml(d.rest) + "</span>";
+var _bar = $("cr-progress-bar");
+if (_bar) _bar.style.width = (d.guideLength > 0 ? Math.min(100, d.typed.length / d.guideLength * 100) : 0) + "%";
 }
 function customRoomKeydown(e) {
 if (!customRoom || !customRoom.state || customRoom.state.phase !== "playing") return;
@@ -834,7 +911,7 @@ crTargetId = null;
 renderCustomRoom(customRoom);
 return;
 }
-if (e.key === "Escape") { crStrategy = "random"; crTargetId = null; return; }
+if (e.key === "Escape") { crStrategy = "random"; crTargetId = null; renderCustomRoom(customRoom); return; }
 if (!crSession) return;
 if (e.key === " " || e.code === "Space") {
 e.preventDefault();
