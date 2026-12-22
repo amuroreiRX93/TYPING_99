@@ -628,7 +628,14 @@ var aliveNow = st.battle ? st.battle.players.filter(function (p) { return p.hp >
 T99.Audio.setScene(onlineBattleScene(aliveNow, st.battle ? st.battle.remainingSec : null));
 } else if (st.phase === "waiting" || st.phase === "countdown") {
 if (st.phase === "countdown" && client.countdown != null && window._crCd !== client.countdown) { window._crCd = client.countdown; if (client.countdown >= 1 && client.countdown <= 5) playSe("count"); }
-if (st.phase === "waiting") window._crCd = null;
+if (st.phase === "waiting") { window._crCd = null; window._crStarted = false; }
+if (st.phase === "countdown" && !window._crInit) { window._crInit = true; window._crStarted = false;
+  if (window._crTimer) clearInterval(window._crTimer);
+  ["cr-prompt","cr-kana","cr-romaji","cr-attack-log"].forEach(function(id){ var el=$(id); if(el) el.innerHTML=""; });
+  var _b=$("cr-progress-bar"); if(_b) _b.style.width="0%";
+  crStrategy="random"; crTargetId=null; }
+if (st.phase === "playing") { window._crInit = false;
+  if (!window._crStarted) { window._crStarted = true; playSe("count", { go: true }); } }
 T99.Audio.setScene("title");
 }
 $("btn-cr-leave").textContent = st.phase === "playing" ? "対戦から退出" :
