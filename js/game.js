@@ -633,9 +633,9 @@ if (st.phase === "countdown" && client.countdown != null && window._crCd !== cli
 if (st.phase === "waiting") { window._crCd = null; window._crStarted = false; }
 if (st.phase === "countdown" && !window._crInit) { window._crInit = true; window._crStarted = false;
   if (window._crTimer) clearInterval(window._crTimer);
-  ["cr-prompt","cr-kana","cr-romaji","cr-attack-log"].forEach(function(id){ var el=$(id); if(el) el.innerHTML=""; });
+  ["cr-prompt","cr-kana","cr-romaji","cr-attack"].forEach(function(id){ var el=$(id); if(el) el.innerHTML=""; });
   var _b=$("cr-progress-bar"); if(_b) _b.style.width="0%";
-  crStrategy="random"; crTargetId=null; }
+  crStrategy="random"; crTargetId=null; client.lastAttack=null; crLastAttackSeen=null; }
 T99.Audio.setScene("title");
 }
 $("btn-cr-leave").textContent = st.phase === "playing" ? "対戦から退出" :
@@ -782,7 +782,7 @@ me.hp <= st.settings.skipCostHp || !!(myMember && myMember.spectator);
 $("btn-cr-spectate").classList.toggle("hidden", !(me.hp <= 0 && st.phase === "playing"));
 }
 }
-if (client.lastAttack) {
+if (client.lastAttack && st.phase === "playing") {
 $("cr-attack").textContent = client.lastAttack.from === client.sessionId ?
 "攻撃！ " + client.lastAttack.damage + " ダメージ" : "被弾！ " + client.lastAttack.damage + " ダメージ";
 if (client.lastAttack !== crLastAttackSeen) {
